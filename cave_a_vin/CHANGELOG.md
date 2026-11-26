@@ -2,6 +2,17 @@
 
 ## 1.32.0
 
+## 1.28.2 — spiritueux, historique et suivi des bières (fork vico34)
+
+- Spiritueux : fiches dédiées, suivi par bouteille ouverte et volume restant, service d’un verre sans sortie de stock et sortie sur sélection d’une bouteille précise. Trois capteurs Home Assistant et conservation du journal des volumes dans la sauvegarde JSON.
+- Scan : pour un code-barres connu, choix explicite de l’action avant toute modification du stock.
+
+- Historique : recherche par nom ou commentaire, filtres par période et type de mouvement, export CSV des résultats (1 000 mouvements maximum).
+- Bières : recherche par style, tri par date de durabilité minimale (DDM), filtres et suivi des échéances. Deux capteurs Home Assistant comptent les unités dont la DDM arrive sous 30 jours ou est dépassée, sans notification automatique.
+- Configuration Home Assistant : aide corrigée en français, anglais et italien ; nom d’hôte seul accepté ; adresse invalide distinguée d’un module qui ne répond pas.
+
+## 1.28.1 — édition vins et bières (fork vico34)
+
 - **Valeur des vins plus juste, toute seule** :
   - l'IA part du **prix payé** (et de l'année d'achat) comme repère, au lieu de deviner à partir du seul nom ;
   - elle est interrogée **trois fois** et Tessvine garde l'avis du milieu : les réponses farfelues sont écartées ;

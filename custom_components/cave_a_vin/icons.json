@@ -5,6 +5,11 @@
         "default": "mdi:bottle-wine"
       },
       "bieres": {"default": "mdi:beer-outline"},
+      "bieres_ddm_proche": {"default": "mdi:calendar-clock"},
+      "bieres_ddm_depassee": {"default": "mdi:calendar-alert"},
+      "spiritueux": {"default": "mdi:bottle-tonic"},
+      "spiritueux_ouverts": {"default": "mdi:bottle-tonic-outline"},
+      "spiritueux_volume_servi_ml": {"default": "mdi:glass-cocktail"},
       "references": {
         "default": "mdi:format-list-bulleted"
       },

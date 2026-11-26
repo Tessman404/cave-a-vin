@@ -330,7 +330,7 @@ main { max-width: 1240px; margin: 0 auto; padding: max(34px, env(safe-area-inset
 .statut.urgent { --s: var(--s-urgent); color: #fff; background: var(--s); }
 .statut.depasse { --s: var(--s-depasse); color: #fff; background: var(--s); }
 .statut.inconnu { --s: var(--s-inconnu); }
-.statut.type-biere { --s: var(--accent-lien); }
+.statut.type-biere, .statut.type-spiritueux { --s: var(--accent-lien); }
 @media (prefers-color-scheme: dark) { .statut.urgent, .statut.depasse { color: #1a1210; } }
 .etoiles { color: var(--or); letter-spacing: 1.5px; white-space: nowrap; font-size: .95rem; }
 .lien-noter { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 2px 4px; color: var(--accent-lien); font: inherit; font-size: .82rem; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
@@ -487,7 +487,17 @@ input[type=file] { padding: 9px; font-size: .88rem; }
 
 /* ---------- fiche d'un vin ---------- */
 .fiche { display: grid; gap: 28px; grid-template-columns: 340px minmax(0, 1fr); align-items: start; }
-.fiche > div:first-child { position: sticky; top: 24px; }
+.fiche > .fiche-visuel { position: sticky; top: 24px; }
+.suivi-spiritueux { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--bord); }
+.suivi-spiritueux h2 { margin: 0 0 6px; font-size: 1.3rem; }
+.liste .suivi-bouteille { flex-wrap: nowrap; justify-content: space-between; }
+.suivi-bouteille > div { min-width: 0; overflow-wrap: anywhere; }
+.suivi-bouteille .suivi-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: 0 0 auto; max-width: 50%; }
+.suivi-bouteille .bouton { min-height: 44px; padding-inline: 10px; white-space: normal; text-align: center; }
+@media (min-width: 761px) {
+  .fiche-spiritueux > .fiche-visuel { grid-area: 1 / 1; }
+  .fiche-spiritueux > .grille { grid-area: 1 / 2; }
+}
 .photo {
   position: relative; aspect-ratio: 3 / 4; border-radius: 20px; overflow: hidden; display: grid; place-items: center;
   background: var(--surface-2); box-shadow: var(--ombre);
@@ -521,11 +531,12 @@ input[type=file] { padding: 9px; font-size: .88rem; }
 .fiche-tete .millesime { color: var(--or); font-weight: 500; }
 @media (max-width: 760px) {
   .fiche { grid-template-columns: minmax(0, 1fr); gap: 18px; }
-  .fiche > div:first-child { position: static; }
+  .fiche > .fiche-visuel { position: static; }
   .fiche .photo { width: min(230px, 64vw); margin: 0 auto; }
   .fiche-tete { flex-direction: column; align-items: stretch; }
   .fiche-tete h1 { font-size: 2.1rem; }
   .fiche .compteur { align-self: flex-start; }
+  .fiche-spiritueux .fiche-tete { flex-direction: row; align-items: flex-start; gap: 8px; }
   .fiche .actions-vin { display: grid; grid-template-columns: 1fr 1fr; }
   .fiche .actions-vin .bouton { white-space: normal; text-align: center; }
   .fiche .actions-vin .primaire { grid-column: 1 / -1; }
