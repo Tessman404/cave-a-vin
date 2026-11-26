@@ -1,10 +1,13 @@
 """Lecture des capteurs de la cave (température, humidité) dans Home Assistant."""
 
+import hashlib
 import json
 import os
+import threading
 import time
 import urllib.error
 import urllib.request
+from collections import OrderedDict
 
 REGLAGES_DEFAUT = {
     "nom_cave": "Tessvine",
@@ -34,7 +37,9 @@ REGLAGES_DEFAUT = {
     "ia_garde_derniere": "",
 }
 
-_cache = {"cle": None, "quand": 0, "valeur": None}
+_cache = OrderedDict()
+_verrou_cache = threading.Lock()
+_TAILLE_CACHE_CLIMAT = 128
 
 
 def mode_addon():
@@ -66,8 +71,8 @@ def _mesure(url, jeton, entity_id, mini, maxi):
         etat = lire_etat(url, jeton, entity_id)
     except urllib.error.HTTPError as e:
         return {"entity_id": entity_id, "erreur": "Capteur introuvable" if e.code == 404 else f"Erreur HTTP {e.code}"}
-    except (urllib.error.URLError, OSError, ValueError) as e:
-        return {"entity_id": entity_id, "erreur": f"Home Assistant injoignable ({getattr(e, 'reason', e)})"}
+    except (urllib.error.URLError, OSError, ValueError):
+        return {"entity_id": entity_id, "erreur": "Home Assistant injoignable"}
     try:
         valeur = float(etat["state"])
     except (TypeError, ValueError, KeyError):
@@ -101,18 +106,27 @@ def climat(reglages, cache_secondes=30):
     url, jeton = connexion(reglages)
     if not url:
         return {"configure": False}
-    cle = (url, reglages.get("capteur_temperature"), reglages.get("capteur_humidite"),
-           reglages.get("temp_min"), reglages.get("temp_max"), reglages.get("hum_min"), reglages.get("hum_max"))
-    if _cache["cle"] == cle and time.time() - _cache["quand"] < cache_secondes:
-        return _cache["valeur"]
+    temperature, humidite = reglages.get("capteur_temperature"), reglages.get("capteur_humidite")
+    if not (temperature or humidite):
+        return {"configure": False, "temperature": None, "humidite": None}
+    t_min, t_max, h_min, h_max = (_nombre(reglages.get(champ)) for champ in ("temp_min", "temp_max", "hum_min", "hum_max"))
+    # Ne réutilise jamais les mesures avec d'autres identifiants de connexion.
+    cle = (url, hashlib.sha256(jeton.encode()).digest(), temperature, humidite, t_min, t_max, h_min, h_max)
+    with _verrou_cache:
+        entree = _cache.get(cle)
+        if entree and time.monotonic() - entree[0] < cache_secondes:
+            _cache.move_to_end(cle)
+            return entree[1]
     valeur = {
-        "configure": bool(reglages.get("capteur_temperature") or reglages.get("capteur_humidite")),
-        "temperature": _mesure(url, jeton, reglages.get("capteur_temperature"),
-                               _nombre(reglages.get("temp_min")), _nombre(reglages.get("temp_max"))),
-        "humidite": _mesure(url, jeton, reglages.get("capteur_humidite"),
-                            _nombre(reglages.get("hum_min")), _nombre(reglages.get("hum_max"))),
+        "configure": True,
+        "temperature": _mesure(url, jeton, temperature, t_min, t_max),
+        "humidite": _mesure(url, jeton, humidite, h_min, h_max),
     }
-    _cache.update(cle=cle, quand=time.time(), valeur=valeur)
+    with _verrou_cache:
+        _cache[cle] = (time.monotonic(), valeur)
+        _cache.move_to_end(cle)
+        if len(_cache) > _TAILLE_CACHE_CLIMAT:
+            _cache.popitem(last=False)
     return valeur
 
 

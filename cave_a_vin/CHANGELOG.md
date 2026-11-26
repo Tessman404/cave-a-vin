@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## 1.28.3 — capteurs par cave et lots de bière (fork vico34)
+
+- Chaque cave peut utiliser son propre capteur de température et son propre capteur d’humidité. Les étagères partagent les capteurs de leur cave.
+- Une même bière peut avoir plusieurs lots avec des dates de durabilité distinctes. Les lots sont conservés dans les sauvegardes JSON. La sortie directe par lot n’est pas disponible dans cette version.
+
 ## 1.28.2 — spiritueux, historique et suivi des bières (fork vico34)
 
 - Spiritueux : fiches dédiées, suivi par bouteille ouverte et volume restant, service d’un verre sans sortie de stock et sortie sur sélection d’une bouteille précise. Trois capteurs Home Assistant et conservation du journal des volumes dans la sauvegarde JSON.

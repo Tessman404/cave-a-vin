@@ -104,7 +104,14 @@ def _referentiel(app, req):
 
 @route("GET", "api/vins")
 def _vins(app, req):
-    return cave.lister_vins(app.db, req.query)
+    vins = cave.lister_vins(app.db, req.query)
+    for vin in vins:
+        ddm = vin.pop("date_limite_effective")
+        if vin["type_boisson"] == "biere":
+            # La collection affiche la première échéance ; la fiche garde la date éditable de la référence.
+            vin["date_limite_reference"] = vin["date_limite"]
+            vin["date_limite"] = ddm
+    return vins
 
 
 @route("POST", "api/vins")
@@ -557,6 +564,18 @@ def _test_notification(app, req):
 @route("GET", "api/ha/climat")
 def _climat(app, req):
     return ha.climat(app.reglages())
+
+
+@route("GET", r"api/caves/(\d+)/climat")
+def _climat_cave(app, req, cave_id):
+    reglages = app.reglages()
+    capteurs = cave.capteurs_climat(app.db, int(cave_id), reglages)
+    return ha.climat({**reglages, **capteurs})
+
+
+@route("PUT", r"api/caves/(\d+)/capteurs")
+def _regler_capteurs(app, req, cave_id):
+    return cave.regler_capteurs(app.db, int(cave_id), req.json())
 
 
 @route("GET", "api/ha/capteurs")

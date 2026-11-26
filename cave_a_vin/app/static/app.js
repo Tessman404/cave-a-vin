@@ -398,13 +398,27 @@ async function dialogueDeplacer(vin) {
   });
 }
 
+function champsLotBiere(creation = false) {
+  const reserve = creation ? ' data-boisson="biere"' : "";
+  return `<label${reserve}>Numéro de lot (facultatif)<input name="lot_biere"></label>
+    <label${reserve}>DDM du lot (facultative)<input type="date" name="ddm_lot"></label>
+    <p class="muted petit-texte large"${reserve}>Sans DDM de lot, la DDM de référence s’applique si elle est renseignée.</p>`;
+}
+
+function normaliserLotBiere(data) {
+  if ("lot_biere" in data) data.lot_biere = data.lot_biere.trim();
+  if ("ddm_lot" in data) data.ddm_lot = data.ddm_lot || null;
+}
+
 async function dialogueEntree(vin, apres) {
   const caves = await api("GET", "caves");
   const place = rangement;
-  dialogue(`<span class="surtitre">Ajouter des bouteilles</span><h2>${titreVin(vin)}</h2>
+  const biere = estBiere(vin);
+  dialogue(`<span class="surtitre">${biere ? "Ajouter un lot" : "Ajouter des bouteilles"}</span><h2>${titreVin(vin)}</h2>
     <div class="form">
       <label>Nombre de bouteilles<input type="number" name="quantite" min="1" max="500" value="1" required></label>
       <label>Raison<select name="raison">${options(REF.raisons_entree, "achat")}</select></label>
+      ${biere ? champsLotBiere() : ""}
       ${place ? `<p class="large" style="margin:0">Emplacement ${positionCase(place)} de <b>${esc(place.cave_nom)}</b> (les bouteilles suivantes dans les cases libres)</p>`
         : `<label>Ranger dans<select name="cave_id"><option value="">Non rangées</option>${caves.filter((c) => !c.parent_id).map((c) =>
         `<option value="${c.id}" data-libre="${c.capacite ? c.capacite - c.bouteilles : ""}">${esc(c.nom)}${c.capacite ? ` (${c.capacite - c.bouteilles} place(s) libre(s))` : ""}</option>`).join("")}</select></label>
@@ -418,6 +432,7 @@ async function dialogueEntree(vin, apres) {
     onSubmit: async (data) => {
       if (place) Object.assign(data, { cave_id: place.cave_id, rangee: place.rangee, colonne: place.colonne });
       else if (choixEntree) data.emplacements = choixEntree.valeur();
+      if (biere) normaliserLotBiere(data);
       await api("POST", `vins/${vin.id}/entree`, data);
       toast(place || data.emplacements?.length ? "Bouteilles rangées dans le plan" : "Bouteilles ajoutées");
       apres && apres();
@@ -431,21 +446,32 @@ async function dialogueEntree(vin, apres) {
 
 /* ------------------------------------------------------------------ pages */
 
-/** Le casier vivant : une alvéole par bouteille, colorée selon le vin. */
-/** Température et humidité de la cave dans le bandeau d'accueil (capteurs choisis dans les Réglages). */
-function climatBandeau(climat) {
+/** Température et humidité : aperçu global à l'accueil, mesures propres à la cave sur le plan. */
+function climatBandeau(climat, global = false) {
   if (!climat || !climat.configure) return "";
   const mesure = (m, unite, icone, titre) => {
     if (!m) return "";
     if (m.erreur) return `<div class="mesure-climat indisponible" title="${esc(m.erreur)}">${ic(icone)}<span><b>—</b><small>${titre} : capteur indisponible</small></span></div>`;
     const u = esc(m.unite || unite);
-    const ideal = `idéal ${m.min ?? "?"}–${m.max ?? "?"} ${u}`;
+    const ideal = `idéal ${esc(m.min ?? "?")}–${esc(m.max ?? "?")} ${u}`;
     return `<div class="mesure-climat${m.alerte ? " alerte" : ""}" title="${titre} de la cave · ${ideal}">${ic(icone)}<span><b>${nombre(m.valeur)}<i>${u}</i></b>
-      <small>${m.alerte ? `⚠ trop ${m.alerte === "haute" ? (unite === "%" ? "humide" : "chaude") : (unite === "%" ? "sèche" : "froide")} · ${ideal}` : ideal}</small></span></div>`;
+      ${global ? "" : `<small>${titre}</small>`}<small>${m.alerte ? `⚠ trop ${m.alerte === "haute" ? (unite === "%" ? "humide" : "chaude") : (unite === "%" ? "sèche" : "froide")} · ${ideal}` : ideal}</small></span></div>`;
   };
-  return `<a class="climat-bandeau" href="#/reglages" aria-label="Climat de la cave">${mesure(climat.temperature, "°C", "thermometre", "Température")}${mesure(climat.humidite, "%", "goutte", "Humidité")}</a>`;
+  const mesures = `${mesure(climat.temperature, "°C", "thermometre", "Température")}${mesure(climat.humidite, "%", "goutte", "Humidité")}`;
+  return global
+    ? `<a class="climat-bandeau" href="#/reglages" aria-label="Climat par défaut">${mesures}</a>`
+    : `<div class="climat-bandeau">${mesures}</div>`;
 }
 
+function choixCapteur(capteurs, nom, type, selection) {
+  const liste = capteurs.filter((c) => c.type === type);
+  if (!liste.length) return `<input name="${nom}" value="${esc(selection)}" placeholder="sensor.cave_${type === "temperature" ? "temperature" : "humidite"}">`;
+  return `<select name="${nom}"><option value="">— Aucun —</option>${liste.map((c) =>
+    `<option value="${esc(c.entity_id)}"${c.entity_id === selection ? " selected" : ""} translate="no">${esc(c.nom)} (${esc(c.etat)} ${esc(c.unite)})</option>`).join("")}
+    ${selection && !liste.some((c) => c.entity_id === selection) ? `<option selected value="${esc(selection)}" translate="no">${esc(selection)}</option>` : ""}</select>`;
+}
+
+/** Le casier vivant : une alvéole par bouteille, colorée selon le vin. */
 function casierVivant(s, climat) {
   const MAX = 96;
   const pastilles = [];
@@ -463,7 +489,7 @@ function casierVivant(s, climat) {
       <span class="surtitre">${esc(REF.nom_cave || "Tessvine")}</span>
       <div class="total">${nombre(s.bouteilles)}</div>
       <div class="sous-total">${s.bouteilles > 1 ? "bouteilles dans votre cave" : "bouteille dans votre cave"}</div>
-      ${climatBandeau(climat)}
+      ${climat?.configure ? `<p class="climat-defaut">Climat par défaut</p>${climatBandeau(climat, true)}` : ""}
       <div class="chiffres">
         <div><strong>${nombre(s.references)}</strong><span>${s.references > 1 ? "références" : "référence"}</span></div>
         <div title="Valeur de marché indicative, souvent estimée par l'IA"><strong>${euros(s.valeur)}</strong><span>valeur estimée</span></div>
@@ -942,6 +968,27 @@ function activerSuiviSpiritueux(zone, v, recharger) {
   });
 }
 
+function lotsBiere(v) {
+  const lots = new Map();
+  for (const b of v.bouteilles) {
+    const numero = b.lot_biere?.trim() || "";
+    const ddm = b.ddm_lot || v.date_limite || "";
+    const cle = JSON.stringify([numero, ddm]);
+    if (!lots.has(cle)) lots.set(cle, { numero, ddm, quantite: 0 });
+    lots.get(cle).quantite++;
+  }
+  const lignes = [...lots.values()].sort((a, b) => (a.ddm || "9999").localeCompare(b.ddm || "9999")
+    || a.numero.localeCompare(b.numero, I18N.locale));
+  return `<section class="carte" id="lots-biere" aria-labelledby="titre-lots-biere">
+    <h2 id="titre-lots-biere">Lots de bière en stock</h2>
+    <p class="muted petit-texte">Première version du suivi des lots : le choix d’un lot à la sortie n’est pas encore disponible.</p>
+    ${lignes.length ? `<ul class="liste">${lignes.map(({ numero, ddm, quantite }) => `<li class="emplacement-ligne">
+      <div class="grandit">${numero ? `<strong translate="no">${esc(numero)}</strong>` : "<strong>Sans numéro de lot</strong>"}
+        <div class="muted petit-texte">${ddm ? `<span>À consommer de préférence avant le</span> <time datetime="${esc(ddm)}">${esc(dateFr(ddm))}</time>` : "Sans DDM"}</div></div>
+      <span class="qte">×${nombre(quantite)}</span></li>`).join("")}</ul>` : `<p class="muted">Plus aucune bouteille en cave.</p>`}
+  </section>`;
+}
+
 async function pageVin(main, id) {
   const v = await api("GET", `vins/${id}`);
   const biere = estBiere(v);
@@ -978,7 +1025,7 @@ async function pageVin(main, id) {
             <div class="compteur" title="Bouteilles en cave">
               ${spiritueux ? "" : `<button class="bouton rond" id="moins" ${v.stock ? "" : "disabled"} aria-label="Sortir une bouteille">−</button>`}
               <div class="valeur" aria-label="bouteilles en cave">${v.stock}</div>
-              <button class="bouton rond" id="plus" aria-label="Ajouter une bouteille">+</button>
+              <button class="bouton rond" id="plus" aria-label="${biere ? "Ajouter un lot" : "Ajouter une bouteille"}">+</button>
             </div>
           </div>
           ${vin ? frise(v, REF.annee) + origineGarde(v) : ""}
@@ -987,7 +1034,7 @@ async function pageVin(main, id) {
             ${spiritueux ? "" : `<button class="bouton primaire" id="sortir" ${v.stock ? "" : "disabled"}>${ic("soir")} Déguster / sortir</button>`}
             <button class="bouton" id="deplacer" ${v.stock ? "" : "disabled"}>${ic("deplacer")} Déplacer</button>
             ${v.bouteilles.some((b) => b.cave_id) ? `<button class="bouton" id="localiser">${ICONE_LOCALISER} Localiser</button>` : ""}
-            <button class="bouton" id="entrer">${ic("entree")} Ajouter des bouteilles</button>
+            <button class="bouton" id="entrer">${ic("entree")} ${biere ? "Ajouter un lot" : "Ajouter des bouteilles"}</button>
             <a class="bouton" href="#/vins/${v.id}/modifier">${ic("crayon")} Modifier</a>
             ${vin ? `<button class="bouton" id="garde-ia">${ic("etincelle")} Garde par l'IA</button>` : ""}
             <button class="bouton" id="favori">${ic(v.favori ? "coeur-plein" : "envies")} ${v.favori ? "Favori" : "Ajouter aux favoris"}</button>
@@ -996,7 +1043,7 @@ async function pageVin(main, id) {
         </div>
         <div class="carte"><h2>Caractéristiques</h2><dl class="proprietes">
           ${spiritueux ? prop("Distillerie", esc(v.domaine)) + prop("Catégorie de spiritueux", esc(v.categorie_spiritueux)) + prop("Contenance", v.contenance_ml ? ml(v.contenance_ml) : "")
-            : biere ? prop("Brasserie", esc(v.domaine)) + prop("Style de bière", esc(v.style_biere)) + prop("À consommer de préférence avant le", dateLimite(v))
+            : biere ? prop("Brasserie", esc(v.domaine)) + prop("Style de bière", esc(v.style_biere)) + prop("DDM de référence", dateLimite(v))
             : prop("Appellation", esc(v.appellation)) + prop("Cépages", esc(v.cepages))}
           ${prop("Région", esc(v.region))}${prop("Pays", esc(v.pays))}
           ${spiritueux ? "" : prop("Format", esc(v.format))}${prop("Degré", v.degre != null ? v.degre + " %" : "")}
@@ -1006,6 +1053,7 @@ async function pageVin(main, id) {
         </dl>
         ${v.accords ? `<h3 style="margin-top:20px">Accords</h3><p>${esc(v.accords)}</p>` : ""}
         ${v.notes ? `<h3 style="margin-top:20px">Notes</h3><p style="white-space:pre-line">${esc(v.notes)}</p>` : ""}</div>
+        ${biere ? lotsBiere(v) : ""}
         <div class="carte"><div class="titre-carte"><h2>Emplacements</h2></div>
           ${v.bouteilles.length ? `<ul class="liste">${Object.entries(groupes).map(([k, g]) => `<li class="emplacement-ligne">${g.b.rangee ? `<span class="position">${positionCase(g.b)}</span>` : `<span class="position" style="opacity:.5">—</span>`}<span class="grandit">${g.b.cave_id ? `<a href="#/caves/${g.b.cave_id}?vin=${v.id}">${k.split("\u0001")[0]}</a>` : k}</span><span class="qte">×${g.n}</span></li>`).join("")}</ul>`
             : `<p class="muted">Plus aucune bouteille en cave.</p>`}</div>
@@ -1128,7 +1176,7 @@ async function pageFormulaire(main, id, params = "") {
         ${champ("nom", '<span id="libelle-nom"></span>', 'required')}
         ${champ("domaine", '<span id="libelle-domaine"></span>', 'list="l-domaines"')}
         ${champ("style_biere", "Style de bière", 'placeholder="IPA, stout, pils…"', "biere")}
-        ${champ("date_limite", "À consommer de préférence avant le", 'type="date"', "biere")}
+        ${champ("date_limite", "DDM de référence", 'type="date"', "biere")}
         ${champ("categorie_spiritueux", "Catégorie de spiritueux", 'placeholder="Whisky, rhum, gin…"', "spiritueux")}
         ${champ("contenance_ml", "Contenance (ml) *", 'type="number" inputmode="numeric" min="1" step="1" required', "spiritueux")}
         ${champ("appellation", "Appellation", 'list="l-appellations"', "vin")}
@@ -1163,6 +1211,7 @@ async function pageFormulaire(main, id, params = "") {
         : `<label>Ranger dans<select name="cave_id"><option value="">Non rangées</option>${caves.filter((c) => !c.parent_id).map((c) => `<option value="${c.id}" data-libre="${c.capacite ? c.capacite - c.bouteilles : ""}">${esc(c.nom)}${c.capacite ? ` (${c.capacite - c.bouteilles} place(s) libre(s))` : ""}</option>`).join("")}</select></label>
           <div class="large choix-emplacements"></div>`}
         <label>Raison<select name="raison">${options(REF.raisons_entree, "achat")}</select></label>
+        ${champsLotBiere(true)}
       </fieldset>`}
       <label class="large"><span id="libelle-accords"></span><input name="accords" value="${esc(v.accords)}" placeholder="Agneau, fromages affinés…"></label>
       <label class="large">Note personnelle<input name="note_perso" maxlength="200" value="${esc(v.note_perso || "")}" placeholder="À boire pour un anniversaire…"></label>
@@ -1241,6 +1290,7 @@ async function pageFormulaire(main, id, params = "") {
     e.preventDefault();
     try {
       const data = donneesBoisson(Object.fromEntries(new FormData(form)), id ? v : null);
+      if (!id && estBiere(data)) normaliserLotBiere(data);
       data.favori = !!data.favori;
       if (choixForm) data.emplacements = choixForm.valeur();
       if (brouillon) data.photo = { brouillon: brouillon.brouillon, fond: brouillon.fond || "", cadrage: brouillon.cadrage || "" };
@@ -2284,8 +2334,10 @@ const GROUPES_GARDE = [
 const ZOOMS = [34, 40, 46, 52, 58, 66, 76, 88];
 
 async function pageCaves(main, id, params) {
+  const hashPlan = location.hash;
   rangement = null;  // retour au plan : on abandonne un rangement commencé
   const toutes = await api("GET", "caves");
+  if (location.hash !== hashPlan) return;
   const caves = toutes.filter((c) => !c.parent_id);
   if (!id && caves.length) { location.replace(`#/caves/${caves[0].id}${params ? "?" + params : ""}`); return; }
   const onglets = caves.length > 1 ? `<nav class="onglets" aria-label="Caves">${caves.map((c) => `<a href="#/caves/${c.id}" class="${c.id === id ? "actif" : ""}">${esc(c.nom)} <span class="muted">${c.bouteilles}</span></a>`).join("")}</nav>` : "";
@@ -2296,6 +2348,7 @@ async function pageCaves(main, id, params) {
     return;
   }
   const [c, aRanger] = await Promise.all([api("GET", `caves/${id}`), api("GET", "bouteilles/non-rangees")]);
+  if (location.hash !== hashPlan) return;
   if (c.parent_id) { location.replace(`#/caves/${c.parent_id}${params ? "?" + params : ""}`); return; }  // lien vers une étagère
   const casiers = [c, ...c.etageres];
   const toutesBouteilles = casiers.flatMap((x) => x.bouteilles);
@@ -2370,6 +2423,7 @@ async function pageCaves(main, id, params) {
   let bandeau = "";
   if (surligne) {
     const vin = await api("GET", `vins/${surligne}`).catch(() => null);
+    if (location.hash !== hashPlan) return;
     if (vin) {
       const ici = toutesBouteilles.filter((b) => b.vin_id === surligne);
       const ailleurs = {};
@@ -2391,6 +2445,11 @@ async function pageCaves(main, id, params) {
         <div class="remplissage">${capacite ? `<span class="jauge" aria-hidden="true"><span style="width:${pourcent}%"></span></span>${occupees} / ${capacite} emplacements occupés${plusieurs ? ` · ${pluriel(disposition.length, "casier")}` : ` · ${c.rangees} rangées × ${c.colonnes} colonnes`}` : pluriel(c.bouteilles.length, "bouteille") + " (rangement libre)"}</div>
         ${c.description ? `<p class="muted petit-texte" style="margin:6px 0 0">${esc(c.description)}</p>` : ""}</div>
         <div class="actions">${c.capacite ? `<button class="bouton petit" id="etagere">${ic("plus")} Rangée</button>` : ""}<button class="bouton petit" id="modifier">${ic("crayon")} Modifier</button><button class="bouton petit discret" id="supprimer" title="Supprimer la cave">${ic("poubelle")}<span class="seul-texte">Supprimer</span></button></div></div>
+      <section class="climat-cave" aria-labelledby="titre-climat-cave">
+        <div class="climat-cave-tete"><h3 id="titre-climat-cave">Climat de la cave</h3>
+        <button class="bouton petit" id="regler-capteurs" type="button">${ic("thermometre")} Configurer les capteurs</button></div>
+        <div id="climat-cave" aria-live="polite"></div>
+      </section>
       ${aRanger.length ? `<p style="margin:0 0 14px"><button type="button" class="pastille-ranger" id="voir-a-ranger">${ic("boite")} ${pluriel(aRanger.length, "bouteille non rangée", "bouteilles non rangées")} <span aria-hidden="true">›</span></button></p>` : ""}
       <div id="mode-deplacement" hidden><span class="grandit" id="texte-deplacement">Choisissez l'emplacement de destination…</span> ${c.capacite ? "" : `<label class="nb-ici" id="nb-ici-l" hidden>Combien <input type="number" id="nb-ici" min="1" value="1"></label> <button class="bouton petit primaire" id="deplacer-ici">Ranger ici</button> `}<button class="bouton petit" id="annuler-depl">Annuler</button></div>
       ${plan}
@@ -2769,6 +2828,46 @@ async function pageCaves(main, id, params) {
   if (aPlacer) commencerRangement(aPlacer);
   else if (boutonADeplacer) commencerRangement(boutonADeplacer, false);  // déplacement commencé dans une autre cave
   if (surligne) ($(".case-cave.surligne", main) || $(".liste li.surligne", main))?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+  const zoneClimat = $("#climat-cave", main);
+  const planActif = () => location.hash === hashPlan && zoneClimat.isConnected;
+  let requeteClimat = 0;
+  const actualiserClimat = async () => {
+    if (!planActif()) return;
+    const requete = ++requeteClimat;
+    const message = (texte) => `<p class="muted petit-texte">${esc(I18N.t(texte))}</p>`;
+    zoneClimat.innerHTML = message("Chargement…");
+    const climat = await api("GET", `caves/${c.id}/climat`).catch(() => null);
+    if (!planActif() || requete !== requeteClimat) return;
+    const affectes = c.capteur_temperature || c.capteur_humidite;
+    // Le serveur ne reprend les capteurs globaux que pour une cave unique sans affectation.
+    const mesures = affectes || caves.length === 1 ? climatBandeau(climat) : "";
+    zoneClimat.innerHTML = mesures ? (affectes ? "" : message("Climat par défaut")) + mesures
+      : message(affectes || !climat ? "Mesures de cette cave indisponibles." : "Aucun capteur configuré pour cette cave.");
+  };
+  const boutonCapteurs = $("#regler-capteurs", main);
+  boutonCapteurs.onclick = async () => {
+    boutonCapteurs.disabled = true;
+    const capteurs = await api("GET", "ha/capteurs").catch(() => []);
+    boutonCapteurs.disabled = false;
+    if (!planActif() || $("#dialogue").open) return;
+    dialogue(`<span class="surtitre">Configurer les capteurs</span><h2 translate="no">${esc(c.nom)}</h2>
+      <p class="muted">Les deux capteurs sont facultatifs. Les étagères utilisent les capteurs de cette cave.</p>
+      ${!capteurs.some((s) => s.type === "temperature") || !capteurs.some((s) => s.type === "humidity")
+        ? `<p class="muted">Si la liste est vide, saisissez un identifiant Home Assistant ou laissez le champ vide.</p>` : ""}
+      <div class="form">
+        <label class="large">Capteur de température ${choixCapteur(capteurs, "capteur_temperature", "temperature", c.capteur_temperature)}</label>
+        <label class="large">Capteur d'humidité ${choixCapteur(capteurs, "capteur_humidite", "humidity", c.capteur_humidite)}</label>
+      </div><div class="actions"><button class="bouton" type="button" data-fermer>Annuler</button><button class="bouton primaire" type="submit">Enregistrer</button></div>`,
+    { onSubmit: async (data) => {
+      const corps = { capteur_temperature: data.capteur_temperature.trim(), capteur_humidite: data.capteur_humidite.trim() };
+      const capteursEnregistres = await api("PUT", `caves/${c.id}/capteurs`, corps);
+      c.capteur_temperature = capteursEnregistres?.capteur_temperature ?? corps.capteur_temperature;
+      c.capteur_humidite = capteursEnregistres?.capteur_humidite ?? corps.capteur_humidite;
+      toast("Capteurs enregistrés");
+      await actualiserClimat();
+    } });
+  };
+  await actualiserClimat();
 }
 
 /** Ajouter (ou modifier) une étagère : en haut, en bas, à gauche ou à droite d'un casier de la cave. */
@@ -3108,12 +3207,6 @@ async function pageReglages(main) {
     api("GET", "notifications/services").catch(() => [])]);
   const choixIA = (choisie) => entitesIA.map((e) => `<option value="${esc(e.entity_id)}"${e.entity_id === choisie ? " selected" : ""}>${esc(e.nom)}</option>`).join("");
   CAPACITES = await api("GET", "capacites");
-  const choixCapteur = (nom, type) => {
-    const liste = capteurs.filter((c) => c.type === type);
-    if (!liste.length) return `<input name="${nom}" value="${esc(r[nom])}" placeholder="sensor.cave_${type === "temperature" ? "temperature" : "humidite"}">`;
-    return `<select name="${nom}"><option value="">— Aucun —</option>${liste.map((c) => `<option value="${esc(c.entity_id)}"${c.entity_id === r[nom] ? " selected" : ""}>${esc(c.nom)} (${esc(c.etat)} ${esc(c.unite)})</option>`).join("")}
-      ${r[nom] && !liste.some((c) => c.entity_id === r[nom]) ? `<option selected value="${esc(r[nom])}">${esc(r[nom])}</option>` : ""}</select>`;
-  };
   let etatHA = "";
   if (r.addon || r.ha_url) {
     etatHA = capteurs.length
@@ -3147,17 +3240,18 @@ async function pageReglages(main) {
           <p class="large muted petit-texte" style="margin:0">Quand un vin entre dans sa dernière année de garde (« à boire vite »), Home Assistant vous prévient : au plus 2 rappels par vin, à 15 jours d'intervalle. Un vin dont la garde est dépassée n'est plus rappelé.</p>
           <div class="actions large"><button class="bouton" type="button" id="test-notif">Envoyer un test</button><button class="bouton primaire" type="submit">Enregistrer</button></div>
         </form></div>
-      <div class="carte"><h2>${ic("maison")}Home Assistant — capteurs de la cave</h2>
+      <div class="carte"><h2>${ic("maison")}Home Assistant — capteurs par défaut</h2>
         ${r.addon ? `<p class="muted">L'application tourne comme module complémentaire : la connexion à Home Assistant est automatique.</p>`
           : `<p class="muted">Pour afficher la température et l'humidité de la cave, indiquez l'adresse de Home Assistant et un jeton d'accès longue durée (Profil → Sécurité → Jetons d'accès longue durée).</p>`}
+        <p class="muted">Les capteurs par défaut s’affichent à l’accueil. Pour attribuer des capteurs à une cave, ouvrez son plan et choisissez « Configurer les capteurs ».</p>
         ${etatHA}
         <form class="form" id="ha">
           ${r.addon ? "" : `<label class="large">Adresse de Home Assistant<input name="ha_url" value="${esc(r.ha_url)}" placeholder="http://homeassistant.local:8123"></label>
           <label class="large">Jeton d'accès<input name="ha_token" type="password" placeholder="${r.ha_token_defini ? "•••••• (inchangé)" : "eyJ0eXAiOi…"}" autocomplete="off"></label>`}
-          <label class="large">Capteur de température ${choixCapteur("capteur_temperature", "temperature")}</label>
+          <label class="large">Capteur de température ${choixCapteur(capteurs, "capteur_temperature", "temperature", r.capteur_temperature)}</label>
           <label>Température min (°C)<input name="temp_min" type="number" step="0.5" value="${esc(r.temp_min)}"></label>
           <label>Température max (°C)<input name="temp_max" type="number" step="0.5" value="${esc(r.temp_max)}"></label>
-          <label class="large">Capteur d'humidité ${choixCapteur("capteur_humidite", "humidity")}</label>
+          <label class="large">Capteur d'humidité ${choixCapteur(capteurs, "capteur_humidite", "humidity", r.capteur_humidite)}</label>
           <label>Humidité min (%)<input name="hum_min" type="number" value="${esc(r.hum_min)}"></label>
           <label>Humidité max (%)<input name="hum_max" type="number" value="${esc(r.hum_max)}"></label>
           <div class="actions large"><button class="bouton primaire" type="submit">Enregistrer</button></div>

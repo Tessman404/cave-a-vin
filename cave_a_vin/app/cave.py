@@ -229,6 +229,17 @@ def _nettoyer_champ_boisson(champ, valeur):
     raise ErreurAPI("Date limite invalide : attendu AAAA-MM-JJ")
 
 
+def _nettoyer_lot_biere(data):
+    lot, ddm = data.get("lot_biere"), data.get("ddm_lot")
+    if lot is not None and not isinstance(lot, str):
+        raise ErreurAPI("Le code de lot de bière doit être un texte")
+    if ddm is not None:
+        if ddm == "":
+            raise ErreurAPI("Date du lot invalide : attendu AAAA-MM-JJ ou null")
+        ddm = _nettoyer_champ_boisson("date_limite", ddm)
+    return (lot or "").strip() or None, ddm
+
+
 def nettoyer_vin(data, partiel=False):
     propre = {}
     for champ in (*CHAMPS_VIN, *CHAMPS_BOISSON):
@@ -327,14 +338,15 @@ def _enrichir(vin, annee=None):
 
 # --------------------------------------------------------------------------- vins
 
-SELECT_VIN = """
-SELECT v.*, COUNT(b.id) AS stock
-FROM vins v LEFT JOIN bouteilles b ON b.vin_id = v.id
-"""
+SOURCE_VINS = " FROM vins v LEFT JOIN bouteilles b ON b.vin_id = v.id"
+SELECT_VIN = "SELECT v.*, COUNT(b.id) AS stock" + SOURCE_VINS
+DDM_EFFECTIVE = "COALESCE(b.ddm_lot, v.date_limite)"
 
 
 def lister_vins(db, filtres):
     where, params = [], []
+    having, params_ddm = [], []
+    date_affichee = DDM_EFFECTIVE
     if filtres.get("type_boisson"):
         where.append("v.type_boisson = ?")
         params.append(valider_type_boisson(filtres["type_boisson"]))
@@ -344,19 +356,24 @@ def lister_vins(db, filtres):
     if ddm := filtres.get("ddm"):
         where.append("v.type_boisson = 'biere'")
         aujourd_hui = date.today()
+        horizon = (aujourd_hui + timedelta(days=JOURS_DDM_PROCHE)).isoformat()
         if ddm == "proche":
-            where.append("v.date_limite BETWEEN ? AND ?")
-            params.extend((aujourd_hui.isoformat(), (aujourd_hui + timedelta(days=JOURS_DDM_PROCHE)).isoformat()))
+            condition = "BETWEEN ? AND ?"
+            params_ddm.extend((aujourd_hui.isoformat(), horizon))
         elif ddm == "a_surveiller":
-            where.append("v.date_limite <= ?")
-            params.append((aujourd_hui + timedelta(days=JOURS_DDM_PROCHE)).isoformat())
+            condition = "<= ?"
+            params_ddm.append(horizon)
         elif ddm == "depassee":
-            where.append("v.date_limite < ?")
-            params.append(aujourd_hui.isoformat())
+            condition = "< ?"
+            params_ddm.append(aujourd_hui.isoformat())
         elif ddm == "sans_date":
-            where.append("v.date_limite IS NULL")
+            condition = "IS NULL"
         else:
             raise ErreurAPI("Filtre de date de durabilité minimale inconnu")
+        # Conserve le stock total, mais ne montre qu'une DDM correspondant au filtre.
+        date_affichee = f"CASE WHEN {DDM_EFFECTIVE} {condition} THEN {DDM_EFFECTIVE} END"
+        having.append(f"COUNT(*) > COUNT({DDM_EFFECTIVE})" if ddm == "sans_date"
+                      else "date_limite_effective IS NOT NULL")
     q = (filtres.get("q") or "").strip().lower()
     if q:
         for mot in q.split():
@@ -380,12 +397,15 @@ def lister_vins(db, filtres):
         where.append("v.id IN (SELECT vin_id FROM bouteilles WHERE cave_id IN "
                      "(SELECT id FROM caves WHERE id = ? OR parent_id = ?))")  # la cave et ses étagères
         params += [_entier(filtres["cave_id"], "cave_id")] * 2
-    sql = SELECT_VIN + (" WHERE " + " AND ".join(where) if where else "") + " GROUP BY v.id"
+    sql = f"SELECT v.*, COUNT(b.id) AS stock, MIN({date_affichee}) AS date_limite_effective" + SOURCE_VINS
+    sql += (" WHERE " + " AND ".join(where) if where else "") + " GROUP BY v.id"
     stock = filtres.get("stock", "1")
     if stock == "1":
-        sql += " HAVING stock > 0"
+        having.append("stock > 0")
     elif stock == "0":
-        sql += " HAVING stock = 0"
+        having.append("stock = 0")
+    if having:
+        sql += " HAVING " + " AND ".join(having)
     tri = {
         "nom": "LOWER(v.nom), v.millesime",
         "millesime": "v.millesime IS NULL, v.millesime, LOWER(v.nom)",
@@ -393,12 +413,12 @@ def lister_vins(db, filtres):
         "stock": "stock DESC, LOWER(v.nom)",
         "recent": "v.created_at DESC",
         "garde": "v.garde_fin IS NULL, v.garde_fin, LOWER(v.nom)",
-        "date_limite": "v.date_limite IS NULL, v.date_limite, LOWER(v.nom)",
+        "date_limite": "date_limite_effective IS NULL, date_limite_effective, LOWER(v.nom)",
         "valeur": "COALESCE(v.valeur, v.prix_achat) IS NULL, COALESCE(v.valeur, v.prix_achat) DESC",
     }.get(filtres.get("tri") or "nom", "LOWER(v.nom), v.millesime")
     sql += " ORDER BY " + tri
     annee = annee_courante()
-    vins = [_enrichir(v, annee) for v in db.all(sql, params)]
+    vins = [_enrichir(v, annee) for v in db.all(sql, params_ddm + params)]
     if filtres.get("statut"):
         statuts = set(filtres["statut"].split(","))
         vins = [v for v in vins if v["statut"] in statuts]
@@ -445,10 +465,15 @@ def _source_garde(data, defaut):
 
 def creer_vin(db, data):
     vin = nettoyer_vin(data)
+    lot = _nettoyer_lot_biere(data)
+    if any(lot) and vin["type_boisson"] != "biere":
+        raise ErreurAPI("Seules les bières peuvent avoir un lot")
     vin["garde_source"] = _source_garde(data, "manuel" if any(vin.get(c) for c in CHAMPS_GARDE) else "")
     quantite = _entier(data.get("quantite"), "quantite") or 0
     if quantite < 0:
         raise ErreurAPI("La quantité doit être positive")
+    if quantite == 0 and any(lot):
+        raise ErreurAPI("Un lot doit être associé à au moins un contenant")
     cave_id = _entier(data.get("cave_id"), "cave_id")
     now = maintenant()
     vin["created_at"] = vin["updated_at"] = now
@@ -460,7 +485,8 @@ def creer_vin(db, data):
         if quantite:
             _entree(conn, vin_id, quantite, cave_id, data.get("raison") or "achat",
                     data.get("date") or now[:10], data.get("commentaire") or "",
-                    _entier(data.get("rangee"), "rangee"), _entier(data.get("colonne"), "colonne"), _emplacements(data))
+                    _entier(data.get("rangee"), "rangee"), _entier(data.get("colonne"), "colonne"), _emplacements(data),
+                    lot=lot)
     return lire_vin(db, vin_id)
 
 
@@ -474,11 +500,15 @@ def modifier_vin(db, vin_id, data):
     if vin:
         vin["updated_at"] = maintenant()
         with db.transaction() as conn:
-            if "type_boisson" in vin and vin["type_boisson"] != "spiritueux":
+            if "type_boisson" in vin:
                 conn.execute("BEGIN IMMEDIATE")
-                if conn.execute("SELECT 1 FROM bouteilles WHERE vin_id = ? AND date_ouverture IS NOT NULL",
-                                (vin_id,)).fetchone():
+                if vin["type_boisson"] != "spiritueux" and conn.execute(
+                        "SELECT 1 FROM bouteilles WHERE vin_id = ? AND date_ouverture IS NOT NULL", (vin_id,)).fetchone():
                     raise ErreurAPI("Retirez les bouteilles ouvertes avant de changer le type de boisson", 409)
+                if vin["type_boisson"] != "biere" and conn.execute(
+                        "SELECT 1 FROM bouteilles WHERE vin_id = ? AND (lot_biere IS NOT NULL OR ddm_lot IS NOT NULL)",
+                        (vin_id,)).fetchone():
+                    raise ErreurAPI("Retirez les contenants avec un lot avant de changer le type de boisson", 409)
             conn.execute(f"UPDATE vins SET {', '.join(f'{k} = ?' for k in vin)} WHERE id = ?",
                          [*vin.values(), vin_id])
     return lire_vin(db, vin_id)
@@ -606,10 +636,13 @@ def _emplacements(data):
     return propres
 
 
-def _entree(conn, vin_id, quantite, cave_id, raison, jour, commentaire="", rangee=None, colonne=None, emplacements=()):
-    vin = conn.execute("SELECT nom, millesime FROM vins WHERE id = ?", (vin_id,)).fetchone()
+def _entree(conn, vin_id, quantite, cave_id, raison, jour, commentaire="", rangee=None, colonne=None,
+            emplacements=(), *, lot=(None, None)):
+    vin = conn.execute("SELECT nom, millesime, type_boisson FROM vins WHERE id = ?", (vin_id,)).fetchone()
     if not vin:
         raise ErreurAPI("Vin introuvable", 404)
+    if any(lot) and vin["type_boisson"] != "biere":
+        raise ErreurAPI("Seules les bières peuvent avoir un lot")
     if emplacements:
         # bouteilles posées sur les emplacements cliqués ; s'il en reste, dans les cases libres du premier casier
         if len(emplacements) > quantite:
@@ -622,26 +655,21 @@ def _entree(conn, vin_id, quantite, cave_id, raison, jour, commentaire="", range
             libres = [x for x in _cases_libres(conn, premier, quantite)
                       if (premier, *x) not in places][:quantite - len(places)]
             places += [(premier, r, c) for r, c in libres]
-        for c_id, r, c in places:
-            conn.execute("INSERT INTO bouteilles (vin_id, cave_id, rangee, colonne, date_entree) VALUES (?, ?, ?, ?, ?)",
-                         (vin_id, c_id, r, c, jour))
-        conn.execute("""INSERT INTO mouvements (vin_id, vin_nom, millesime, type, quantite, raison, commentaire, date)
-                        VALUES (?, ?, ?, 'entree', ?, ?, ?, ?)""",
-                     (vin_id, vin["nom"], vin["millesime"], quantite, raison, commentaire, jour))
-        return
-    if cave_id and rangee and colonne:
-        # la première bouteille va dans la case choisie, les suivantes dans les premières cases libres
-        _verifier_case(conn, cave_id, rangee, colonne)
-        cases = [(rangee, colonne)]
-        if quantite > 1:
-            cases += [c for c in _cases_libres(conn, cave_id, quantite) if c != (rangee, colonne)][:quantite - 1]
-    elif cave_id:
-        cases = _cases_libres(conn, cave_id, quantite)
     else:
-        cases = [(None, None)] * quantite
-    for r, c in cases:
-        conn.execute("INSERT INTO bouteilles (vin_id, cave_id, rangee, colonne, date_entree) VALUES (?, ?, ?, ?, ?)",
-                     (vin_id, cave_id, r, c, jour))
+        if cave_id and rangee and colonne:
+            # la première bouteille va dans la case choisie, les suivantes dans les premières cases libres
+            _verifier_case(conn, cave_id, rangee, colonne)
+            cases = [(rangee, colonne)]
+            if quantite > 1:
+                cases += [c for c in _cases_libres(conn, cave_id, quantite) if c != (rangee, colonne)][:quantite - 1]
+        elif cave_id:
+            cases = _cases_libres(conn, cave_id, quantite)
+        else:
+            cases = [(None, None)] * quantite
+        places = [(cave_id, r, c) for r, c in cases]
+    conn.executemany("""INSERT INTO bouteilles (vin_id, cave_id, rangee, colonne, date_entree, lot_biere, ddm_lot)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                     ((vin_id, c_id, r, c, jour, *lot) for c_id, r, c in places))
     conn.execute("""INSERT INTO mouvements (vin_id, vin_nom, millesime, type, quantite, raison, commentaire, date)
                     VALUES (?, ?, ?, 'entree', ?, ?, ?, ?)""",
                  (vin_id, vin["nom"], vin["millesime"], quantite, raison, commentaire, jour))
@@ -669,7 +697,8 @@ def ajouter_bouteilles(db, vin_id, data):
     with db.transaction() as conn:
         _entree(conn, vin_id, quantite, _entier(data.get("cave_id"), "cave_id"), raison,
                 data.get("date") or maintenant()[:10], data.get("commentaire") or "",
-                _entier(data.get("rangee"), "rangee"), _entier(data.get("colonne"), "colonne"), _emplacements(data))
+                _entier(data.get("rangee"), "rangee"), _entier(data.get("colonne"), "colonne"), _emplacements(data),
+                lot=_nettoyer_lot_biere(data))
     return lire_vin(db, vin_id)
 
 
@@ -744,7 +773,8 @@ def sortir_bouteilles(db, vin_id, data):
             if len(ids) < quantite or quantite < 1:
                 raise ErreurAPI(f"Stock insuffisant ({len(ids)} bouteille(s) en cave)", 409)
         retirees = [dict(r) for r in conn.execute(
-            f"SELECT id, cave_id, rangee, colonne, date_entree, date_ouverture, volume_initial_ml, volume_restant_ml "
+            f"SELECT id, cave_id, rangee, colonne, date_entree, date_ouverture, volume_initial_ml, volume_restant_ml, "
+            f"lot_biere, ddm_lot "
             f"FROM bouteilles WHERE id IN ({','.join('?' * len(ids))})", ids)]
         annulation = {"bouteilles": retirees}
         if data.get("effacer_note"):
@@ -781,21 +811,28 @@ def annuler_sortie(db, mouvement_id):
         if ecart > DELAI_ANNULATION:
             raise ErreurAPI("Trop tard pour annuler cette sortie : ajoutez la bouteille à la main", 409)
         infos = json.loads(m["annulation"])
-        if any(b.get("date_ouverture") for b in infos["bouteilles"]) and not conn.execute(
-                "SELECT 1 FROM vins WHERE id = ? AND type_boisson = 'spiritueux'", (m["vin_id"],)).fetchone():
+        reference = conn.execute("SELECT type_boisson FROM vins WHERE id = ?", (m["vin_id"],)).fetchone()
+        if not reference:
+            raise ErreurAPI("La référence de cette sortie n'existe plus", 409)
+        type_boisson = reference["type_boisson"]
+        if type_boisson != "spiritueux" and any(b.get("date_ouverture") for b in infos["bouteilles"]):
             raise ErreurAPI("La référence n'est plus un spiritueux", 409)
         for b in infos["bouteilles"]:
+            lot = _nettoyer_lot_biere(b)
+            if any(lot) and type_boisson != "biere":
+                raise ErreurAPI("La référence n'est plus une bière", 409)
             libre = b["rangee"] is None or not conn.execute(
                 "SELECT 1 FROM bouteilles WHERE cave_id = ? AND rangee = ? AND colonne = ?",
                 (b["cave_id"], b["rangee"], b["colonne"])).fetchone()
             existe_cave = b["cave_id"] is None or conn.execute("SELECT 1 FROM caves WHERE id = ?", (b["cave_id"],)).fetchone()
-            # Une bouteille ouverte conserve son identifiant pour retrouver l'historique des services.
+            # Un contenant avec un lot, ou une bouteille ouverte, conserve son identifiant.
             conn.execute("""INSERT INTO bouteilles (id, vin_id, cave_id, rangee, colonne, date_entree,
-                                                    date_ouverture, volume_initial_ml, volume_restant_ml)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                         (b["id"] if b.get("date_ouverture") else None, m["vin_id"], b["cave_id"] if existe_cave else None,
+                                                    date_ouverture, volume_initial_ml, volume_restant_ml, lot_biere, ddm_lot)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                         (b["id"] if b.get("date_ouverture") or any(lot) else None,
+                          m["vin_id"], b["cave_id"] if existe_cave else None,
                           b["rangee"] if libre and existe_cave else None, b["colonne"] if libre and existe_cave else None,
-                          b["date_entree"], b.get("date_ouverture"), b.get("volume_initial_ml"), b.get("volume_restant_ml")))
+                          b["date_entree"], b.get("date_ouverture"), b.get("volume_initial_ml"), b.get("volume_restant_ml"), *lot))
         if infos.get("note"):
             conn.execute("UPDATE vins SET note_perso = ?, note_date = ? WHERE id = ?",
                          (infos["note"]["note_perso"], infos["note"]["note_date"], m["vin_id"]))
@@ -1024,6 +1061,41 @@ def lire_cave(db, cave_id):
         ids = [r["id"] for r in db.all("SELECT id FROM caves WHERE parent_id = ? ORDER BY id", (cave_id,))]
         cave["etageres"] = [_lire_casier(db, i) for i in ids]
     return cave
+
+
+CHAMPS_CAPTEURS = ("capteur_temperature", "capteur_humidite")
+
+
+def _verifier_capteur(champ, valeur):
+    if not isinstance(valeur, str) or (valeur != "" and not re.fullmatch(r"sensor\.[a-z0-9_]+", valeur)):
+        raise ErreurAPI(f"{champ} : un identifiant sensor.* ou une chaîne vide est attendu")
+    return valeur
+
+
+def regler_capteurs(db, cave_id, data):
+    with db.transaction() as conn:
+        cave = conn.execute("SELECT parent_id FROM caves WHERE id = ?", (cave_id,)).fetchone()
+        if cave is None:
+            raise ErreurAPI("Cave introuvable", 404)
+        if cave["parent_id"] is not None:
+            raise ErreurAPI("Les capteurs se règlent sur la cave principale")
+        capteurs = {champ: _verifier_capteur(champ, data.get(champ)) for champ in CHAMPS_CAPTEURS}
+        conn.execute("UPDATE caves SET capteur_temperature = ?, capteur_humidite = ? WHERE id = ?",
+                     (capteurs["capteur_temperature"], capteurs["capteur_humidite"], cave_id))
+    return capteurs
+
+
+def capteurs_climat(db, cave_id, reglages):
+    """Résout les capteurs de la cave principale, avec repli sur l'ancienne configuration."""
+    cave = db.one("""SELECT p.capteur_temperature, p.capteur_humidite,
+                            NOT EXISTS (SELECT 1 FROM caves WHERE parent_id IS NULL AND id <> p.id) AS unique_cave
+                     FROM caves c JOIN caves p ON p.id = COALESCE(c.parent_id, c.id)
+                     WHERE c.id = ?""", (cave_id,))
+    if cave is None:
+        raise ErreurAPI("Cave introuvable", 404)
+    if cave["unique_cave"] and not any(cave[champ] for champ in CHAMPS_CAPTEURS):
+        return {champ: reglages[champ] for champ in CHAMPS_CAPTEURS}
+    return {champ: cave[champ] for champ in CHAMPS_CAPTEURS}
 
 
 class _Ligne(dict):
@@ -1354,12 +1426,15 @@ def place_libre(db):
     return None
 
 
-def suivi_ddm_bieres(bieres):
+def suivi_ddm_bieres(db):
     date_locale = date.today()
     aujourd_hui = date_locale.isoformat()
     horizon = (date_locale + timedelta(days=JOURS_DDM_PROCHE)).isoformat()
     suivi = {"depassees": 0, "proches": 0, "sans_date": 0, "a_surveiller": []}
-    for biere in bieres:
+    lots = db.all(f"""SELECT v.id, v.nom, v.domaine, v.style_biere, {DDM_EFFECTIVE} AS date_limite, COUNT(*) AS stock
+                      FROM bouteilles b JOIN vins v ON v.id = b.vin_id
+                      WHERE v.type_boisson = 'biere' GROUP BY v.id, {DDM_EFFECTIVE}""")
+    for biere in lots:
         ddm = biere["date_limite"]
         if not ddm:
             suivi["sans_date"] += biere["stock"]
@@ -1425,7 +1500,7 @@ def statistiques(db):
         "annee": annee,
         "bouteilles": total,
         "bieres": sum(v["stock"] for v in bieres),
-        "ddm_bieres": suivi_ddm_bieres(bieres),
+        "ddm_bieres": suivi_ddm_bieres(db),
         **_resume_spiritueux(db),
         "references": len(vins),
         "sans_emplacement": sans_emplacement,
@@ -1547,6 +1622,9 @@ def importer_csv(db, texte):
             continue
         if not ligne.get("type_boisson"):
             ligne.pop("type_boisson", None)
+        # Le CSV décrit les références, pas les contenants.
+        ligne.pop("lot_biere", None)
+        ligne.pop("ddm_lot", None)
         try:
             if "contenance_ml" in ligne:
                 ml = ligne["contenance_ml"]
@@ -1605,8 +1683,19 @@ def importer_json(db, donnees):
                     for champ in CHAMPS_BOISSON:
                         if champ in ligne:
                             ligne[champ] = _nettoyer_champ_boisson(champ, ligne[champ])
+                elif t == "caves":
+                    for champ in CHAMPS_CAPTEURS:
+                        capteur = _verifier_capteur(champ, ligne.get(champ, ""))
+                        if capteur and ligne.get("parent_id") is not None:
+                            raise ErreurAPI("Les capteurs se règlent sur la cave principale")
                 elif t == "bouteilles":
                     _valider_ouverture_importee(conn, ligne)
+                    lot = _nettoyer_lot_biere(ligne)
+                    if any(lot) and not conn.execute("SELECT 1 FROM vins WHERE id = ? AND type_boisson = 'biere'",
+                                                     (ligne.get("vin_id"),)).fetchone():
+                        raise ErreurAPI("Un lot de bière doit être associé à une bière")
+                    if "lot_biere" in ligne:
+                        ligne["lot_biere"] = lot[0]
                 elif t == "services_spiritueux":
                     _ml_positifs(ligne.get("volume_ml"), "volume_ml")
                     identifiant = ligne.get("bouteille_id")

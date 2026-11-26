@@ -187,6 +187,8 @@ Dans la collection, le filtre **Type de boisson → Bières** isole ces référe
 
 La recherche trouve aussi les styles (IPA, stout, pils…). Dans la vue **Bières**, le filtre de durabilité minimale permet de voir les dates dans les 30 prochains jours, dépassées ou non renseignées ; le tri par date laisse les fiches sans date en dernier.
 
+Pour ranger plusieurs arrivages de la même bière sans dupliquer sa fiche, utilisez **Ajouter un lot** et renseignez si besoin son numéro et sa DDM. Le détail regroupe les unités par lot et date. La DDM du lot prime sur celle de la fiche ; les anciennes unités utilisent toujours la date de la fiche. Un filtre de date sélectionne les références concernées : le nombre affiché sur la fiche reste leur stock total. Les lots sont conservés dans la sauvegarde JSON, pas dans le CSV d’inventaire. La sortie directe par lot n’est pas encore proposée.
+
 Dans Home Assistant, deux capteurs distincts comptent les unités en stock dont la DDM arrive dans les 30 jours ou est déjà dépassée. Ils peuvent servir de déclencheurs pour vos automatisations ; aucune notification n’est activée d’office.
 
 Dans **Historique**, recherchez un nom de boisson ou un commentaire, et combinez la recherche avec une période et le type de mouvement. Les dates de début et de fin sont incluses. Les filtres s’appliquent à tout le journal avant la limite d’affichage des 1 000 derniers résultats.

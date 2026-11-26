@@ -1179,7 +1179,16 @@ dialog .actions { justify-content: flex-end; margin-top: 22px; }
 .mesure-climat.alerte { background: rgba(224, 16, 42, .14); border-color: rgba(224, 80, 90, .55); }
 .mesure-climat.alerte .ic, .mesure-climat.alerte small { color: #ff8a93; }
 .mesure-climat.indisponible { opacity: .7; }
-.climat-bandeau:hover .mesure-climat { border-color: rgba(214, 178, 106, .45); }
+a.climat-bandeau:hover .mesure-climat { border-color: rgba(214, 178, 106, .45); }
+.climat-defaut { margin: 18px 0 0; font-size: .85rem; color: var(--nuit-texte-2); }
+.climat-defaut + .climat-bandeau { margin-top: 6px; }
+.climat-cave { margin: 0 0 16px; padding: 12px 0; border-block: 1px solid var(--bord); }
+.climat-cave-tete { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
+.climat-cave-tete h3 { margin: 0; }
+.climat-cave .climat-bandeau { margin: 8px 0 0; --nuit-bord: var(--bord); --nuit-texte: var(--texte); --nuit-texte-2: var(--texte-2); }
+.climat-cave .mesure-climat .ic { color: var(--accent-lien); }
+.climat-cave .mesure-climat.alerte .ic, .climat-cave .mesure-climat.alerte small { color: var(--danger); }
+.climat-cave .petit-texte { margin: 6px 0 0; }
 /* rappel du filtre à charbon (bandeau d'accueil) et petit bouton sur le plan */
 .alerte-filtre b { display: inline-flex; align-items: center; gap: 6px; }
 .alerte-filtre b .ic { width: 16px; height: 16px; }
