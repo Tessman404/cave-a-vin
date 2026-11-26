@@ -155,6 +155,8 @@ class Database:
             self.conn.execute("ALTER TABLE envies ADD COLUMN fiche TEXT NOT NULL DEFAULT ''")
         colonnes_bouteilles = {r[1] for r in self.conn.execute("PRAGMA table_info(bouteilles)")}
         for nom, definition in (
+            ("lot_biere", "TEXT"),
+            ("ddm_lot", "TEXT"),
             ("date_ouverture", "TEXT"),
             ("volume_initial_ml", "INTEGER"),
             ("volume_restant_ml", """INTEGER CHECK (
@@ -183,7 +185,9 @@ class Database:
                                 ("filtre_mois", "INTEGER NOT NULL DEFAULT 0"), ("filtre_date", "TEXT NOT NULL DEFAULT ''"),
                                 ("filtre_rappel", "TEXT NOT NULL DEFAULT ''"),
                                 # couleurs de vin prévues pour ce casier, séparées par des virgules ; vide = toutes (1.30)
-                                ("couleurs", "TEXT NOT NULL DEFAULT ''")):
+                                ("couleurs", "TEXT NOT NULL DEFAULT ''"),
+                                ("capteur_temperature", "TEXT NOT NULL DEFAULT ''"),
+                                ("capteur_humidite", "TEXT NOT NULL DEFAULT ''")):
             if nom not in colonnes_caves:
                 self.conn.execute(f"ALTER TABLE caves ADD COLUMN {nom} {definition}")
         # 1.7.1 : le nom d'une étagère devient facultatif ; on efface les noms donnés automatiquement (« Étagère 2 »)
