@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 1.28.4 — scan et type de boisson (fork vico34)
+
+- **Envies** : scannez un code-barres pour préremplir le nom, les détails et le type de boisson, sans toucher au stock. Un autre code remplace le brouillon.
+- **Collection** : le scan reprend le type de la fiche locale ou propose celui du catalogue. L’ajout par photo peut aussi le suggérer. Si le type est inconnu ou si les sources se contredisent, le formulaire demande de choisir entre vin, bière et spiritueux.
+- Le formulaire d’ajout assisté reprend le millésime du catalogue s’il manque et convertit la contenance détectée des spiritueux en millilitres. Vérifiez ces champs avant de valider.
+
 ## 1.28.3 — capteurs par cave et lots de bière (fork vico34)
 
 - Chaque cave peut utiliser son propre capteur de température et son propre capteur d’humidité. Les étagères partagent les capteurs de leur cave.

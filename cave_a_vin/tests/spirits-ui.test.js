@@ -178,6 +178,26 @@ test('a known barcode in the Collection offers explicit choices without mutating
   assert.ok(requests.every(([method]) => method === 'GET'));
 });
 
+test('a new barcode offers a stock draft with the catalogue type, without saving', async () => {
+  for (const type of ['spiritueux', '']) {
+    const calls = [];
+    const { context, run } = app(async (method, endpoint) => {
+      calls.push([method, endpoint]);
+      return { local: null, externe: type ? { vin: { nom: 'Tourbe', type_boisson: type } } : null };
+    });
+    const dialog = node();
+    dialog.close = () => {};
+    Object.assign(context, { dialog, scan: async () => '0123456789012' });
+    await run('scanner = scan; dialogue = () => dialog; scannerReference()');
+    assert.equal(context.location.hash, '');
+    await dialog.querySelector('#scan-creer').onclick();
+    assert.equal(context.location.hash, '#/vins/nouveau');
+    assert.equal(run('ajout.code_barre'), '0123456789012');
+    assert.equal(run('ajout.champs.type_boisson') || '', type);
+    assert.deepEqual(calls, [['GET', 'scan/0123456789012']]);
+  }
+});
+
 test('the Add header gives a direct route to the spirits form', async () => {
   const { main, run } = app(async () => ({ ia: { possible: false } }));
   main.querySelector('#t-photo').closest = function () { return this; };

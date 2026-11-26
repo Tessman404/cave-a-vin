@@ -20,6 +20,14 @@ const I18N = (() => {
   // Traduzioni delle schermate principali. Il testo originale francese resta
   // disponibile come fallback per le frasi meno frequenti.
   const IT = {
+    "Aucune référence dans votre cave": "Nessuna scheda nella tua cantina",
+    "Créer une fiche": "Crea una scheda",
+    "Type à confirmer": "Tipo da confermare",
+    "Scanner pour les envies": "Scansiona per la lista desideri",
+    "Boisson à acheter ou à goûter…": "Bevanda da acquistare o assaggiare…",
+    "Vérifiez les champs, puis appuyez sur Ajouter.": "Controlla i campi, poi premi Aggiungi.",
+    "Code-barres non reconnu. Saisissez le nom, puis appuyez sur Ajouter.": "Codice a barre non riconosciuto. Inserisci il nome, poi premi Aggiungi.",
+    "Recherche indisponible. Vous pouvez ajouter cette envie manuellement.": "Ricerca non disponibile. Puoi aggiungere questa voce manualmente.",
     "Vins, bières et spiritueux": "Vini, birre e distillati", "Spiritueux": "Distillati",
     "Nom, producteur, code-barres…": "Nome, produttore, codice a barre…",
     "Ajouter un spiritueux": "Aggiungi un distillato", "Modifier le spiritueux": "Modifica distillato",
@@ -169,6 +177,14 @@ const I18N = (() => {
 
   /* ---------------------------------------------------------------- correspondances exactes */
   const EXACT = {
+    "Aucune référence dans votre cave": "No matching item in your cellar",
+    "Créer une fiche": "Create an item",
+    "Type à confirmer": "Type to confirm",
+    "Scanner pour les envies": "Scan for wishlist",
+    "Boisson à acheter ou à goûter…": "Drink to buy or taste…",
+    "Vérifiez les champs, puis appuyez sur Ajouter.": "Check the fields, then tap Add.",
+    "Code-barres non reconnu. Saisissez le nom, puis appuyez sur Ajouter.": "Barcode not recognised. Enter the name, then tap Add.",
+    "Recherche indisponible. Vous pouvez ajouter cette envie manuellement.": "Lookup unavailable. You can add this item manually.",
     "Vins, bières et spiritueux": "Wines, beers & spirits", "Spiritueux": "Spirits",
     "Nom, producteur, code-barres…": "Name, producer, barcode…",
     "Ajouter un spiritueux": "Add a spirit", "Modifier le spiritueux": "Edit spirit",

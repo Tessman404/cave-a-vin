@@ -61,6 +61,85 @@ function mainStub() {
   };
 }
 
+test('wishlist barcode prepares local or catalogue drafts without a stock write', async () => {
+  const { run, context } = app();
+  const calls = [];
+  let response = { local: { nom: 'Cuvée', domaine: 'Domaine', millesime: 2021, type_boisson: 'vin' }, externe: { vin: { type_boisson: 'biere' } } };
+  Object.assign(context, { code: '0123456789012', scan: async () => context.code,
+    request: async (method, url) => { calls.push([method, url]); return response; } });
+  const lire = () => run('scanner = scan; api = request; preparerEnvieParCodeBarres()');
+  const local = await lire();
+  assert.equal(local.nom, 'Cuvée');
+  assert.equal(local.type_boisson, 'vin');
+  assert.match(local.details, /Domaine · 2021 · 0123456789012/);
+  response = { externe: { vin: { nom: 'IPA du catalogue', type_boisson: 'biere' } } };
+  assert.equal((await lire()).type_boisson, 'biere');
+  response = { externe: null, erreur: 'hors ligne' };
+  assert.equal((await lire()).nom, '');
+  assert.equal((await lire()).code, '0123456789012');
+  context.code = null;
+  assert.equal(await lire(), null);
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every(([method, url]) => method === 'GET' && url === 'scan/0123456789012'));
+});
+
+test('wishlist form saves only on confirmation and lets an unknown barcode keep its digits', async () => {
+  const { run, context } = app();
+  const main = mainStub();
+  const form = main.querySelector('#ajout');
+  const champs = { nom: { value: '', focus() { this.focused = true; } }, details: { value: 'À goûter' }, type_boisson: { value: '' } };
+  Object.assign(form, { isConnected: true, elements: { namedItem: (name) => champs[name] } });
+  main.querySelectorAll = () => [];
+  const calls = [];
+  Object.assign(context, { main, scan: async () => '0123456789012', reload: () => {},
+    FormData: function () { return Object.entries(champs).map(([key, node]) => [key, node.value]); },
+    request: async (method, url, data) => { calls.push([method, url, data]); return url === 'envies' ? [] : {}; } });
+  await run('scanner = scan; api = request; route = reload; pageEnvies(main)');
+  await main.querySelector('#envie-scan').onclick();
+  assert.equal(calls.length, 2);
+  assert.equal(champs.nom.focused, true);
+  assert.equal(champs.details.value, 'À goûter · 0123456789012');
+  champs.nom.value = 'Bière locale';
+  champs.type_boisson.value = 'biere';
+  await form.onsubmit({ target: form, preventDefault() {} });
+  assert.equal(calls[2][0], 'POST');
+  assert.equal(calls[2][1], 'envies');
+  assert.equal(calls[2][2].nom, 'Bière locale');
+  assert.equal(calls[2][2].details, 'À goûter · 0123456789012');
+  assert.equal(calls[2][2].type_boisson, 'biere');
+});
+
+test('scanning a different wishlist barcode replaces the whole earlier product draft', async () => {
+  const { run, context } = app();
+  const main = mainStub();
+  const form = main.querySelector('#ajout');
+  const champs = { nom: { value: '', focus() {} }, details: { value: '' }, type_boisson: { value: '' } };
+  Object.assign(form, { isConnected: true, elements: { namedItem: (name) => champs[name] } });
+  main.querySelectorAll = () => [];
+  const codes = ['0123456789012', '0123456789013'];
+  Object.assign(context, { main, scan: async () => codes.shift(), request: async (method, url) => {
+    assert.equal(method, 'GET');
+    if (url === 'envies') return [];
+    return { local: url.endsWith('2') ? { nom: 'Cuvée', millesime: 2021, type_boisson: 'vin' }
+      : { nom: 'IPA', type_boisson: 'biere' } };
+  } });
+  await run('scanner = scan; api = request; pageEnvies(main)');
+  await main.querySelector('#envie-scan').onclick();
+  assert.equal(champs.nom.value, 'Cuvée');
+  await main.querySelector('#envie-scan').onclick();
+  assert.deepEqual(Object.values(champs).map(c => c.value), ['IPA', '0123456789013', 'biere']);
+});
+
+test('assisted fields preserve the catalogue vintage only for wine and convert spirits volume', () => {
+  const { run } = app();
+  assert.equal(run('champsAjoutAssisté({}, { externe: { vin: { type_boisson: "vin", millesime: 2021 } } }).millesime'), 2021);
+  assert.equal(run('champsAjoutAssisté({ type_boisson: "vin", millesime: 2019 }, { externe: { vin: { type_boisson: "vin", millesime: 2021 } } }).millesime'), 2019);
+  assert.equal(run('champsAjoutAssisté({ type_boisson: "biere" }, { externe: { vin: { type_boisson: "vin", millesime: 2021 } } }).millesime'), undefined);
+  for (const [format, ml] of [['70 cl', 700], ['0,7 L', 700], ['750 ml', 750], ['6 × 70 cl', undefined]]) {
+    assert.equal(run(`champsAjoutAssisté({type_boisson: 'spiritueux', format: ${JSON.stringify(format)}}).contenance_ml`), ml);
+  }
+});
+
 function collectionApp(lang) {
   const { run, context } = app(lang);
   const main = mainStub();

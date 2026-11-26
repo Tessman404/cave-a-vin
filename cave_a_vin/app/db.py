@@ -125,6 +125,9 @@ class Database:
 
     def _migrer(self):
         """Ajoute les colonnes apparues après la première version."""
+        if "type_boisson" not in {r[1] for r in self.conn.execute("PRAGMA table_info(envies)")}:
+            self.conn.execute("ALTER TABLE envies ADD COLUMN type_boisson TEXT "
+                              "CHECK (type_boisson IN ('vin', 'biere', 'spiritueux'))")
         self._migrer_type_boisson()
         colonnes = {r[1] for r in self.conn.execute("PRAGMA table_info(vins)")}
         for nom, definition in (("code_barre", "TEXT NOT NULL DEFAULT ''"), ("photo_originale", "TEXT"),

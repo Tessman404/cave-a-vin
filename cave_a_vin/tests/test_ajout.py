@@ -91,6 +91,7 @@ class TestOpenFoodFacts(unittest.TestCase):
     def test_conversion(self):
         r = scan.depuis_off(PRODUIT_OFF, "3263280122573")
         self.assertEqual(r["vin"], {
+            "type_boisson": "vin",
             "nom": "Baron de Lestac Réserve", "domaine": "Baron de Lestac", "appellation": "Médoc",
             "region": "Bordeaux", "pays": "France", "couleur": "rouge", "millesime": 2023, "degre": 13.5,
             "format": "75 cl", "code_barre": "3263280122573"})
@@ -288,7 +289,10 @@ class TestLectureEtiquette(BaseTest):
                                   "cepages": "Merlot, Cabernet sauvignon", "valeur": 15.0,
                                   "accords": "Agneau, entrecôte, fromages affinés", "notes": "Haut-Médoc classique."})
         demande = json.loads(self.ha.requetes[-1][2])
-        self.assertTrue(all(demande["structure"][c].get("required") for c in ("nom", "domaine", "couleur", "region", "accords")))
+        self.assertTrue(demande["structure"]["nom"]["required"])
+        self.assertFalse(demande["structure"]["couleur"].get("required", False))
+        self.assertEqual(demande["structure"]["type_boisson"]["selector"]["select"]["options"],
+                         ["vin", "biere", "spiritueux", "inconnu"])
         self.assertNotIn("N'invente rien", demande["instructions"])
         self.assertEqual(self.fichiers_vus, [True])  # la photo était bien disponible pour l'IA…
         self.assertEqual(list((Path(self.media.name) / "cave_a_vin").iterdir()), [])  # … puis supprimée

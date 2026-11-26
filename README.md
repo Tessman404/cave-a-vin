@@ -205,6 +205,10 @@ Les sauvegardes JSON conservent l’état des bouteilles ouvertes et l’histori
 
 ## 4 bis. Ajouter un vin : scan, photo et IA
 
+Pour garder une bouteille à acheter ou à goûter sans l’ajouter au stock, ouvrez **Envies → Scanner pour les envies**. Le code-barres est recherché dans la cave, puis dans Open Food Facts si nécessaire. Vérifiez ou complétez les champs proposés et appuyez sur **Ajouter**. Si le code est inconnu, il reste dans les détails et vous pouvez saisir le nom manuellement.
+
+Le scan propose **Vin**, **Bière** ou **Spiritueux** d’après la fiche locale ou une catégorie explicite du catalogue. La lecture d’étiquette par IA peut également proposer le type sur une fiche d’inventaire. En cas de doute, choisissez le type vous-même : une envie peut rester sans type, mais un ajout assisté à l’inventaire demande de le confirmer.
+
 ![Ajouter un vin](https://raw.githubusercontent.com/Tessman404/cave-a-vin/main/docs/ajout-assiste.png)
 
 Bouton **+ Ajouter**, puis **Photographier la bouteille** :

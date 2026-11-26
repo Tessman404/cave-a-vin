@@ -1262,9 +1262,11 @@ def creer_envie(db, data):
     nom = (data.get("nom") or "").strip()
     if not nom:
         raise ErreurAPI("Le nom est obligatoire")
+    type_boisson = data.get("type_boisson")
+    type_boisson = None if type_boisson in (None, "") else valider_type_boisson(type_boisson)
     with db.transaction() as conn:
-        cur = conn.execute("INSERT INTO envies (nom, details, fait, created_at) VALUES (?, ?, 0, ?)",
-                           (nom, (data.get("details") or "").strip(), maintenant()))
+        cur = conn.execute("INSERT INTO envies (nom, details, fait, created_at, type_boisson) VALUES (?, ?, 0, ?, ?)",
+                           (nom, (data.get("details") or "").strip(), maintenant(), type_boisson))
     return _lire_envie(db, cur.lastrowid)
 
 
@@ -1282,9 +1284,11 @@ def modifier_envie(db, envie_id, data):
     if not nom:
         raise ErreurAPI("Le nom est obligatoire")
     fait = data.get("fait", e["fait"]) in (True, 1, "1", "true")
+    type_boisson = data.get("type_boisson", e["type_boisson"])
+    type_boisson = None if type_boisson in (None, "") else valider_type_boisson(type_boisson)
     with db.transaction() as conn:
-        conn.execute("UPDATE envies SET nom = ?, details = ?, fait = ? WHERE id = ?",
-                     (nom, (data.get("details", e["details"]) or "").strip(), int(fait), envie_id))
+        conn.execute("UPDATE envies SET nom = ?, details = ?, fait = ?, type_boisson = ? WHERE id = ?",
+                     (nom, (data.get("details", e["details"]) or "").strip(), int(fait), type_boisson, envie_id))
     return _lire_envie(db, envie_id)
 
 

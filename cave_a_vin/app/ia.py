@@ -43,39 +43,35 @@ def langue_texte(reglages):
 
 
 INSTRUCTIONS = (
-    "Tu es sommelier. La première photo jointe montre une bouteille de vin, vue de face (étiquette). S'il y a une "
+    "La première photo montre une boisson vue de face. Indique type_boisson : vin, biere ou spiritueux, seulement si "
+    "l’étiquette permet de le déterminer ; sinon indique inconnu. Ne déduis pas le type du seul degré. S'il y a une "
     "seconde photo, c'est le verso de la même bouteille (contre-étiquette) : sers-t'en pour compléter et confirmer "
     "(producteur, cépages, degré, contenance, conseils de service) et recopie les chiffres du code-barres s'ils "
-    "sont lisibles. Remplis, {langue}, la fiche de ce vin pour l'inventaire d'une cave.\n"
-    "1. Recopie ce qui est écrit sur la bouteille (étiquette, contre-étiquette, collerette, capsule) : le nom de la "
-    "cuvée ou du château ; le producteur (domaine, château, maison ou négociant : il est souvent écrit en grand, ou "
-    "dans la mention « mis en bouteille par… » / « mis en bouteille au château ») ; l'appellation ; le millésime ; "
-    "le degré ; la contenance.\n"
-    "2. Complète avec tes connaissances ce qui n'est pas écrit mais se déduit : la région viticole et le pays à "
-    "partir de l'appellation (Haut-Médoc → Bordeaux, France ; Chablis → Bourgogne) ; la couleur (mention sur "
-    "l'étiquette, appellation, cépages, couleur du vin ou de la bouteille) ; les cépages habituels de l'appellation "
-    "s'ils ne sont pas indiqués ; un prix de marché indicatif en {devise} pour une bouteille ; trois à cinq accords "
-    "mets-vins ; une description courte du vin.\n"
-    "3. Si la cuvée porte le nom du producteur (par exemple « Château Lagrange »), mets ce nom dans les deux champs.\n"
-    "Remplis tous les champs que tu peux. Seule exception : n'invente pas de millésime, laisse-le vide s'il n'est "
-    "pas lisible."
+    "sont lisibles. Remplis, {langue}, la fiche de la boisson. Pour une bière ou un spiritueux, relève la brasserie "
+    "ou la distillerie dans domaine et n’invente ni couleur de vin, ni millésime, ni appellation.\n"
+    "1. Recopie le nom du produit, le producteur, le degré et la contenance s'ils sont lisibles.\n"
+    "2. Pour le vin seulement, relève l'appellation et le millésime s'il est lisible ; déduis si possible la région, "
+    "le pays, la couleur et les cépages. Si la cuvée porte le nom du producteur, mets ce nom dans les deux champs.\n"
+    "3. Si possible, propose un prix indicatif en {devise}, des accords adaptés et une description courte. "
+    "Laisse vides les champs inapplicables ou indéterminables."
 )
 TEXTE = {"text": {}}
 STRUCTURE = {
-    "nom": {"description": "Nom du vin : château ou cuvée, sans le millésime", "required": True, "selector": TEXTE},
-    "domaine": {"description": "Producteur : domaine, château, maison ou négociant", "required": True, "selector": TEXTE},
+    "type_boisson": {"description": "Type identifiable sur l’étiquette, ou inconnu",
+                     "selector": {"select": {"options": ["vin", "biere", "spiritueux", "inconnu"]}}},
+    "nom": {"description": "Nom de la boisson, sans le millésime pour un vin", "required": True, "selector": TEXTE},
+    "domaine": {"description": "Producteur : domaine, brasserie ou distillerie", "selector": TEXTE},
     "appellation": {"description": "Appellation (AOC/AOP/IGP), par exemple Haut-Médoc", "selector": TEXTE},
-    "region": {"description": "Région viticole : Bordeaux, Bourgogne, Loire, Rhône, Alsace, Champagne…",
-               "required": True, "selector": TEXTE},
-    "pays": {"description": "Pays de production", "required": True, "selector": TEXTE},
-    "couleur": {"description": "Type de vin", "required": True, "selector": {"select": {"options": list(COULEURS)}}},
+    "region": {"description": "Région de production, si connue", "selector": TEXTE},
+    "pays": {"description": "Pays de production", "selector": TEXTE},
+    "couleur": {"description": "Couleur, seulement pour un vin", "selector": {"select": {"options": list(COULEURS)}}},
     "millesime": {"description": "Année de récolte, seulement si elle est lisible", "selector": NOMBRE},
     "cepages": {"description": "Cépages, indiqués ou habituels pour l'appellation, séparés par des virgules", "selector": TEXTE},
     "degre": {"description": "Degré d'alcool en % vol.", "selector": NOMBRE},
     "format": {"description": "Contenance, par exemple 75 cl", "selector": TEXTE},
     "valeur": {"description": "Prix de marché indicatif d'une bouteille, en {devise}", "selector": NOMBRE},
-    "accords": {"description": "Trois à cinq accords mets-vins, séparés par des virgules", "required": True, "selector": TEXTE},
-    "description": {"description": "Deux phrases : style du vin, arômes typiques, potentiel", "selector": TEXTE},
+    "accords": {"description": "Accords adaptés à la boisson, séparés par des virgules", "selector": TEXTE},
+    "description": {"description": "Deux phrases sur le style et les arômes de la boisson", "selector": TEXTE},
     "code_barre": {"description": "Chiffres du code-barres (EAN, 8 à 14 chiffres) s'ils sont lisibles sur la "
                                   "contre-étiquette, sinon vide", "selector": TEXTE},
 }
@@ -235,6 +231,10 @@ def _nettoyer(donnees):
     if not isinstance(donnees, dict):
         raise IAErreur("Réponse de l'IA inattendue")
     propre = {}
+    type_brut = donnees.get("type_boisson")
+    type_boisson = type_brut.strip().lower() if isinstance(type_brut, str) else ""
+    if type_boisson in ("vin", "biere", "spiritueux"):
+        propre["type_boisson"] = type_boisson
     for cle in ("nom", "domaine", "appellation", "region", "pays", "cepages", "format", "accords"):
         v = donnees.get(cle)
         if isinstance(v, list):
@@ -243,7 +243,8 @@ def _nettoyer(donnees):
             propre[cle] = v.strip()[:300]
     if couleur := couleur_depuis(donnees.get("couleur")):
         propre["couleur"] = couleur
-    for cle, mini, maxi, conv in (("millesime", 1900, 2100, int), ("degre", 3, 25, float), ("valeur", 0.5, VALEUR_MAX, float)):
+    for cle, mini, maxi, conv in (("millesime", 1900, 2100, int),
+                                 ("degre", 0, 100 if type_boisson == "spiritueux" else 25, float), ("valeur", 0.5, VALEUR_MAX, float)):
         try:
             valeur = conv(_nombre(donnees.get(cle)))
         except (TypeError, ValueError):
@@ -256,6 +257,9 @@ def _nettoyer(donnees):
     description = donnees.get("description")
     if isinstance(description, str) and description.strip().lower() not in VIDES:
         propre["notes"] = description.strip()[:600]
+    if type_boisson in ("biere", "spiritueux"):
+        for cle in ("couleur", "millesime", "appellation", "cepages"):
+            propre.pop(cle, None)
     return propre
 
 
@@ -273,7 +277,7 @@ def lire_etiquette(reglages, image_jpeg, timeout=120, verso_jpeg=None):
     for nom, contenu in zip(noms, (image_jpeg, verso_jpeg)):
         (dossier / nom).write_bytes(contenu)
     corps = {
-        "task_name": "Lecture d'étiquette de vin",
+        "task_name": "Lecture d'étiquette de boisson",
         "instructions": INSTRUCTIONS.replace("{langue}", langue_texte(reglages)).replace("{devise}", devise),
         "structure": structure_etiquette(devise),
         "attachments": [{"media_content_id": f"media-source://media_source/local/{SOUS_DOSSIER}/{nom}",

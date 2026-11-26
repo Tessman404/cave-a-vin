@@ -1156,9 +1156,34 @@ function donneesBoisson(data, avant) {
   return { ...data, type_boisson: "vin", ...sansBiere, ...sansSpiritueux };
 }
 
+function champsAjoutAssisté(champs, resultat) {
+  const local = resultat?.local;
+  const catalogue = resultat?.externe?.vin;
+  const typeIA = champs.type_boisson;
+  const typeCatalogue = catalogue?.type_boisson;
+  const type = local?.type_boisson || (typeIA && typeCatalogue && typeIA !== typeCatalogue ? null : typeIA || typeCatalogue);
+  const suite = { ...champs };
+  if (Object.hasOwn(TYPES_BOISSON, type)) suite.type_boisson = type;
+  else delete suite.type_boisson;
+  if (type === "vin") {
+    const millesime = local?.millesime ?? champs.millesime ?? catalogue?.millesime;
+    if (millesime != null) suite.millesime = millesime;
+  } else if (type || resultat) delete suite.millesime;
+  if (type === "spiritueux" && suite.contenance_ml == null) {
+    const format = suite.format || local?.format || catalogue?.format || "";
+    const mesure = /^(\d+(?:[.,]\d+)?)\s*(ml|cl|l)$/i.exec(format.trim());
+    if (mesure) {
+      const ml = Number(mesure[1].replace(",", ".")) * { ml: 1, cl: 10, l: 1000 }[mesure[2].toLowerCase()];
+      const arrondi = Math.round(ml);
+      if (arrondi > 0 && Number.isSafeInteger(arrondi) && Math.abs(ml - arrondi) < 1e-8) suite.contenance_ml = arrondi;
+    }
+  }
+  return suite;
+}
+
 async function pageFormulaire(main, id, params = "") {
   const type = new URLSearchParams(params).get("type_boisson");
-  const defaut = { couleur: "rouge", pays: "France", ...(ajout?.champs || {}),
+  const defaut = { couleur: "rouge", pays: "France", ...champsAjoutAssisté(ajout?.champs || {}),
     ...(Object.hasOwn(TYPES_BOISSON, type) ? { type_boisson: type } : {}), code_barre: ajout?.code_barre || ajout?.champs?.code_barre || "" };
   const [v, caves] = await Promise.all([id ? api("GET", `vins/${id}`) : Promise.resolve(defaut), api("GET", "caves")]);
   const brouillon = !id && ajout?.brouillon ? ajout : null;
@@ -1172,7 +1197,9 @@ async function pageFormulaire(main, id, params = "") {
       ${CAPACITES.detourage ? `<button class="bouton petit" type="button" id="fond-ajout">${ic("palette")} Changer de fond</button>` : ""}</div>` : ""}
     <form class="form" id="formulaire" autocomplete="off">
       <fieldset><legend>Identité</legend>
-        <label>Type de boisson<select name="type_boisson">${options(TYPES_BOISSON, estVin(v) ? "vin" : v.type_boisson)}</select></label>
+        <label>Type de boisson<select name="type_boisson" required>${options(TYPES_BOISSON,
+          !id && ajout && !Object.hasOwn(TYPES_BOISSON, v.type_boisson) ? "" : estVin(v) ? "vin" : v.type_boisson,
+          !id && ajout ? "Type à confirmer" : undefined)}</select></label>
         ${champ("nom", '<span id="libelle-nom"></span>', 'required')}
         ${champ("domaine", '<span id="libelle-domaine"></span>', 'list="l-domaines"')}
         ${champ("style_biere", "Style de bière", 'placeholder="IPA, stout, pils…"', "biere")}
@@ -1227,7 +1254,7 @@ async function pageFormulaire(main, id, params = "") {
     ${datalist("l-cepages", a.cepages)}${datalist("l-fournisseurs", a.fournisseurs)}
     ${datalist("l-formats", [...new Set(["33 cl", "37,5 cl", "44 cl", "50 cl", "75 cl", "Magnum 1,5 L", "Jéroboam 3 L", "Clavelin 62 cl", ...a.formats])])}`;
   const form = $("#formulaire", main);
-  const formatDefaut = () => ({ biere: "33 cl", spiritueux: "", vin: "75 cl" }[form.type_boisson.value]);
+  const formatDefaut = () => ({ biere: "33 cl", spiritueux: "", vin: "75 cl" }[form.type_boisson.value] || "");
   const ajusterType = () => {
     const biere = form.type_boisson.value === "biere";
     const spiritueux = form.type_boisson.value === "spiritueux";
@@ -1278,7 +1305,7 @@ async function pageFormulaire(main, id, params = "") {
     $("#apercu", main).src = avecCle(`api/brouillons/${brouillon.brouillon}/image?fond=${choix}&cadrage=${cadrage}`);
   }, avecCle(`api/brouillons/${brouillon.brouillon}/image`), brouillon.cadrage);
   // fiche pré-remplie sans garde : on propose tout de suite une estimation
-  if (!id && estVin(v) && ajout?.champs && !v.garde_fin) $("#estimer", main).click();
+  if (!id && form.type_boisson.value === "vin" && ajout?.champs && !v.garde_fin) $("#estimer", main).click();
   const zoneChoix = $(".choix-emplacements", form);
   const choixForm = zoneChoix ? selecteurEmplacements($("select[name=cave_id]", form), zoneChoix,
     { quantite: () => form.quantite.value, couleur: () => form.type_boisson.value === "vin" ? form.couleur.value : "autre" }) : null;
@@ -1289,6 +1316,7 @@ async function pageFormulaire(main, id, params = "") {
   form.onsubmit = async (e) => {
     e.preventDefault();
     try {
+      if (!id && ajout && !form.type_boisson.value) throw new Error(I18N.t("Type à confirmer"));
       const data = donneesBoisson(Object.fromEntries(new FormData(form)), id ? v : null);
       if (!id && estBiere(data)) normaliserLotBiere(data);
       data.favori = !!data.favori;
@@ -1816,7 +1844,7 @@ async function pageAjouter(main) {
       .then((r) => {
         ajout.champs = { ...r.champs, ...ajout.champs };
         ajout.source = "ia";
-        const libelles = { nom: "nom", domaine: "domaine", appellation: "appellation", region: "région", couleur: "couleur",
+        const libelles = { type_boisson: "type de boisson", nom: "nom", domaine: "domaine", appellation: "appellation", region: "région", couleur: "couleur",
           millesime: "millésime", cepages: "cépages", degre: "degré", valeur: "valeur", accords: "accords", notes: "description" };
         const trouves = Object.keys(libelles).filter((k) => r.champs[k] != null && r.champs[k] !== "");
         const manquants = Object.keys(libelles).filter((k) => !trouves.includes(k));
@@ -1835,6 +1863,7 @@ async function pageAjouter(main) {
       if (!codeVerso) etape("e-verso", `✓ Verso reçu, code-barres ${code} (lu par l'IA)`);
       try {
         const r = await api("GET", "scan/" + encodeURIComponent(code));
+        ajout.champs = champsAjoutAssisté(ajout.champs, r);
         if (r.local) {
           const v = r.local;
           $("#e-existe", resultat).innerHTML = `<div class="carte nouveau-vin-case"><b><span>Déjà dans votre cave</span> : ${estSpiritueux(v) ? badgeSpiritueux() : estBiere(v) ? badgeBiere() : ""} ${titreVin(v)}</b>
@@ -1941,8 +1970,24 @@ async function referenceParCodeBarres() {
 
 /** Un scan neutre : aucune entrée ou sortie avant un choix puis la validation du dialogue dédié. */
 async function scannerReference() {
-  const v = await referenceParCodeBarres();
-  if (!v) return;
+  const code = await scanner();
+  if (!code) return;
+  let resultat;
+  try { resultat = await api("GET", `scan/${encodeURIComponent(code)}`); }
+  catch (err) { toast(err.message, true); return; }
+  const v = resultat.local;
+  if (!v) {
+    const catalogue = resultat.externe?.vin;
+    const titre = catalogue?.nom || I18N.t("Aucune référence dans votre cave");
+    const d = dialogue(`<h2>${esc(titre)}</h2><p>${esc(code)}</p>
+      <div class="actions"><button type="button" class="bouton primaire" id="scan-creer">${esc(I18N.t("Créer une fiche"))}</button></div>`);
+    $("#scan-creer", d).onclick = () => {
+      d.close();
+      ajout = { champs: catalogue || {}, code_barre: code, source: catalogue ? "off" : "" };
+      location.hash = "#/vins/nouveau";
+    };
+    return;
+  }
   const d = dialogue(`<span class="surtitre">Déjà dans votre cave</span><h2>${titreVin(v)}</h2>
     <p><span>En cave</span> : ${nombre(v.stock)}</p>
     <div class="actions"><a class="bouton primaire" href="#/vins/${esc(v.id)}">Voir la fiche</a>
@@ -3090,22 +3135,67 @@ async function pageCeSoir(main) {
   await charger();
 }
 
+async function preparerEnvieParCodeBarres() {
+  const code = await scanner();
+  if (!code) return null;
+  const resultat = await api("GET", `scan/${encodeURIComponent(code)}`);
+  const v = resultat.local || resultat.externe?.vin || {};
+  return { code, nom: v.nom || "", type_boisson: Object.hasOwn(TYPES_BOISSON, v.type_boisson) ? v.type_boisson : "",
+    details: [v.domaine, v.millesime, v.format, code].filter(Boolean).join(" · ") };
+}
+
 async function pageEnvies(main) {
   const envies = await api("GET", "envies");
   main.innerHTML = `${enTete("À acheter, à goûter", "Envies")}
     <div class="carte envies">
       <form class="filtres" id="ajout" style="margin-bottom:8px">
-        <input name="nom" placeholder="Vin à acheter ou à goûter…" required style="flex:2 1 200px" aria-label="Nom">
+        <input name="nom" placeholder="Boisson à acheter ou à goûter…" required style="flex:2 1 200px" aria-label="Nom">
         <input name="details" placeholder="Détails (millésime, caviste, prix…)" style="flex:3 1 200px" aria-label="Détails">
+        <select name="type_boisson" aria-label="Type de boisson">${options(TYPES_BOISSON, "", "Type à confirmer")}</select>
+        <button class="bouton" type="button" id="envie-scan">${ic("code-barres")} Scanner pour les envies</button>
         <button class="bouton primaire" type="submit">Ajouter</button></form>
+      <p class="muted petit-texte" id="envie-scan-etat" role="status" hidden></p>
       ${envies.length ? `<ul class="liste">${envies.map((e) => `<li>
         <input type="checkbox" data-id="${e.id}" ${e.fait ? "checked" : ""} aria-label="Fait">
         <div class="grandit${e.fait ? " fait" : ""}"><span class="titre">${esc(e.nom)}</span>
+        ${Object.hasOwn(TYPES_BOISSON, e.type_boisson) ? `<span class="statut">${esc(TYPES_BOISSON[e.type_boisson])}</span>` : ""}
         ${e.details ? `<div class="muted petit-texte">${esc(e.details)}</div>` : ""}</div>
         <button class="bouton petit discret" data-suppr="${e.id}" aria-label="Supprimer">${ic("fermer")}</button></li>`).join("")}</ul>`
         : `<p class="muted">Votre liste est vide. Elle est aussi disponible dans Home Assistant (liste de tâches « Cave à vin – Envies »).</p>`}
     </div>`;
-  $("#ajout", main).onsubmit = async (e) => {
+  const formulaire = $("#ajout", main);
+  const bouton = $("#envie-scan", main);
+  const etat = $("#envie-scan-etat", main);
+  let dernierCode;
+  bouton.onclick = async () => {
+    if (bouton.disabled) return;
+    bouton.disabled = true;
+    etat.hidden = true;
+    try {
+      const brouillon = await preparerEnvieParCodeBarres();
+      if (!brouillon || !formulaire.isConnected) return;
+      const nom = formulaire.elements.namedItem("nom");
+      const details = formulaire.elements.namedItem("details");
+      const type = formulaire.elements.namedItem("type_boisson");
+      const remplacer = dernierCode != null && dernierCode !== brouillon.code;
+      if (remplacer || !nom.value.trim()) nom.value = brouillon.nom;
+      if (remplacer || !type.value) type.value = brouillon.type_boisson;
+      if (remplacer || !details.value.trim()) details.value = brouillon.details;
+      else if (!details.value.includes(brouillon.code)) details.value += ` · ${brouillon.code}`;
+      dernierCode = brouillon.code;
+      etat.textContent = I18N.t(brouillon.nom
+        ? "Vérifiez les champs, puis appuyez sur Ajouter."
+        : "Code-barres non reconnu. Saisissez le nom, puis appuyez sur Ajouter.");
+      etat.hidden = false;
+      if (!nom.value.trim()) nom.focus();
+    } catch {
+      etat.textContent = I18N.t("Recherche indisponible. Vous pouvez ajouter cette envie manuellement.");
+      etat.hidden = false;
+    } finally {
+      bouton.disabled = false;
+    }
+  };
+  formulaire.onsubmit = async (e) => {
     e.preventDefault();
     await api("POST", "envies", Object.fromEntries(new FormData(e.target)));
     route();
