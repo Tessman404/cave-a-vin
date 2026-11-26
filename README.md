@@ -1,5 +1,7 @@
 # Tessvine 🍷
 
+> **Édition vins et bières de vico34**, dérivée du [Tessvine original de Tessman404](https://github.com/Tessman404/cave-a-vin), sous licence MIT. Pour installer cette édition sous Home Assistant OS, ajoutez `https://github.com/vico34/tessvine` aux dépôts de la boutique des modules complémentaires et installez Tessvine depuis ce dépôt. La partie HACS seule ne fournit pas le panneau. Ne mélangez pas les deux éditions sur la même instance : elles partagent le même identifiant. Si Tessvine est déjà installé, faites une sauvegarde avant tout changement de dépôt.
+
 *[English version](https://github.com/Tessman404/cave-a-vin/blob/main/README.en.md)*
 
 **➡️ Nouveau ? Lisez la [notice rapide](https://github.com/Tessman404/cave-a-vin/blob/main/NOTICE.md) : installé et utilisé en 5 minutes.**
@@ -176,6 +178,12 @@ Sans le module complémentaire, renseignez aussi l'adresse de Home Assistant et 
 Astuce : sur téléphone, utilisez *Ajouter à l'écran d'accueil* depuis le navigateur pour avoir la cave comme une application.
 
 ---
+
+### Gérer les bières
+
+Dans le formulaire manuel d’ajout, choisissez **Type de boisson → Bière**. Renseignez le nom, la brasserie, le style (IPA, stout, pils…), le format, le degré et, si vous la connaissez, la date de durabilité minimale. Le code-barres reste facultatif. Les entrées, sorties et déplacements utilisent le même inventaire et le même plan que le vin.
+
+Dans la collection, le filtre **Type de boisson → Bières** isole ces références. Les anciennes fiches restent des vins. Le capteur **Bières** de l’intégration Home Assistant donne le nombre d’unités de bière en stock ; le capteur **Bouteilles** reste le total général.
 
 ## 4 bis. Ajouter un vin : scan, photo et IA
 

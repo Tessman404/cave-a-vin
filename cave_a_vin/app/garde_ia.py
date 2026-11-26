@@ -21,6 +21,13 @@ def annee_achat(db, vin_id):
     return int((premiere or (vin or {}).get("created_at") or maintenant())[:4])
 
 
+def _lire_vin_pour_ia(db, vin_id):
+    vin = cave.lire_vin(db, vin_id, details=False)
+    if vin["type_boisson"] != "vin":
+        raise cave.ErreurAPI("Cette estimation est réservée aux vins", 409)
+    return vin
+
+
 def estimer_vin(db, reglages, vin_id, appliquer=None):
     """Interroge l'IA pour un vin et enregistre sa suggestion.
 
@@ -28,7 +35,7 @@ def estimer_vin(db, reglages, vin_id, appliquer=None):
     proposée sur la fiche). `appliquer="forcer"` remplace même une garde saisie à la main (demande
     explicite de l'utilisateur) ; `appliquer=False` enregistre seulement la suggestion.
     """
-    vin = cave.lire_vin(db, vin_id, details=False)
+    vin = _lire_vin_pour_ia(db, vin_id)
     estimation = ia.estimer_garde(reglages, vin, annee_achat(db, vin_id), cave.annee_courante())
     if appliquer is None:
         appliquer = vin.get("garde_source") != "manuel"
@@ -37,13 +44,13 @@ def estimer_vin(db, reglages, vin_id, appliquer=None):
                   "garde_ia_date": maintenant()}
     garde = {**{c: estimation[c] for c in cave.CHAMPS_GARDE}, "garde_source": "ia"}
     with db.transaction() as conn:
-        conn.execute(f"UPDATE vins SET {', '.join(f'{k} = ?' for k in suggestion)} WHERE id = ?",
+        conn.execute(f"UPDATE vins SET {', '.join(f'{k} = ?' for k in suggestion)} WHERE id = ? AND type_boisson = 'vin'",
                      [*suggestion.values(), vin_id])
         if appliquer:
             # « garde_source » est relue au moment d'écrire : une saisie à la main faite pendant que l'IA
             # réfléchissait n'est jamais écrasée (sauf demande explicite).
             condition = "" if appliquer == "forcer" else " AND garde_source != 'manuel'"
-            conn.execute(f"UPDATE vins SET {', '.join(f'{k} = ?' for k in garde)} WHERE id = ?{condition}",
+            conn.execute(f"UPDATE vins SET {', '.join(f'{k} = ?' for k in garde)} WHERE id = ? AND type_boisson = 'vin'{condition}",
                          [*garde.values(), vin_id])
     return cave.lire_vin(db, vin_id)
 
@@ -55,7 +62,7 @@ def estimer_valeur_vin(db, reglages, vin_id, forcer=False):
     """Interroge l'IA pour la valeur d'un vin, dans la devise choisie, et l'enregistre (avec sa fourchette).
 
     Une valeur corrigée à la main n'est jamais remplacée, sauf `forcer` (changement de devise)."""
-    vin = cave.lire_vin(db, vin_id, details=False)
+    vin = _lire_vin_pour_ia(db, vin_id)
     if vin.get("valeur_source") == "manuel" and not forcer:
         return vin["valeur"]
     # après un changement de devise (forcer), le prix payé est dans l'ancienne devise : il ne sert pas de repère
@@ -63,14 +70,14 @@ def estimer_valeur_vin(db, reglages, vin_id, forcer=False):
     condition = "" if forcer else " AND valeur_source != 'manuel'"  # relue à l'écriture : une saisie faite entre-temps gagne
     with db.transaction() as conn:
         conn.execute(f"""UPDATE vins SET valeur = ?, valeur_min = ?, valeur_max = ?, valeur_source = 'ia', valeur_date = ?
-                         WHERE id = ?{condition}""",
+                         WHERE id = ? AND type_boisson = 'vin'{condition}""",
                      (estimation["valeur"], estimation["min"], estimation["max"], maintenant(), vin_id))
     return estimation["valeur"]
 
 
 def valeur_a_refaire(db, vin_id):
     """Valeur à (ré)estimer : absente, jamais estimée par la nouvelle méthode, ou plus vieille que trois mois."""
-    v = db.one("SELECT valeur, valeur_source, valeur_date FROM vins WHERE id = ?", (vin_id,))
+    v = db.one("SELECT valeur, valeur_source, valeur_date FROM vins WHERE id = ? AND type_boisson = 'vin'", (vin_id,))
     if not v or v["valeur_source"] == "manuel":
         return False
     if not v["valeur"] or not v["valeur_date"]:
@@ -164,7 +171,7 @@ class Planificateur:
             db = self.app.db
             ids = [r["id"] for r in db.all(
                 """SELECT v.id FROM vins v JOIN bouteilles b ON b.vin_id = v.id
-                   GROUP BY v.id ORDER BY LOWER(v.nom)""")]
+                   WHERE v.type_boisson = 'vin' GROUP BY v.id ORDER BY LOWER(v.nom)""")]
             self.etat = {"en_cours": True, "fait": 0, "total": len(ids), "erreurs": [], "termine_le": None}
             log.info("Estimation de la garde par l'IA : %d vin(s)", len(ids))
             for vin_id in ids:
@@ -195,7 +202,7 @@ class Planificateur:
         """Réestime la valeur de tous les vins dans la devise choisie, en tâche de fond (après un changement de devise)."""
         if self.etat_valeurs["en_cours"]:
             return False
-        ids = [r["id"] for r in self.app.db.all("SELECT id FROM vins ORDER BY LOWER(nom)")]
+        ids = [r["id"] for r in self.app.db.all("SELECT id FROM vins WHERE type_boisson = 'vin' ORDER BY LOWER(nom)")]
         self.etat_valeurs = {"en_cours": True, "fait": 0, "total": len(ids), "erreurs": [], "termine_le": None}
         threading.Thread(target=self.toutes_les_valeurs, args=(ids,), name="valeurs-ia", daemon=True).start()
         return True

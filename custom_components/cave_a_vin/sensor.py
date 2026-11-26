@@ -67,6 +67,10 @@ CAPTEURS: tuple[CaveSensorDescription, ...] = (
                              "par_garde": {l["label"]: l["bouteilles"] for l in d["par_statut"] if l["bouteilles"]}},
     ),
     CaveSensorDescription(
+        key="bieres", translation_key="bieres", native_unit_of_measurement="bières",
+        state_class=SensorStateClass.MEASUREMENT, valeur=lambda d: d.get("bieres", 0),
+    ),
+    CaveSensorDescription(
         key="references", translation_key="references", native_unit_of_measurement="vins",
         state_class=SensorStateClass.MEASUREMENT, valeur=lambda d: d["references"],
     ),
@@ -134,7 +138,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: CaveConfigEntry,
     entry.async_on_unload(coordinator.async_add_listener(ajouter_filtres))
 
 
-UNITES_EN = {"bouteilles": "bottles", "vins": "wines"}
+UNITES_EN = {"bouteilles": "bottles", "vins": "wines", "bières": "beers"}
 
 
 def unite(hass: HomeAssistant | None, u: str | None) -> str | None:
@@ -143,6 +147,8 @@ def unite(hass: HomeAssistant | None, u: str | None) -> str | None:
         return u
     if u == "EUR":
         return hass.config.currency or u
+    if u == "bières" and (hass.config.language or "").startswith("it"):
+        return "birre"
     return u if (hass.config.language or "fr").startswith("fr") else UNITES_EN.get(u, u)
 
 

@@ -330,6 +330,7 @@ main { max-width: 1240px; margin: 0 auto; padding: max(34px, env(safe-area-inset
 .statut.urgent { --s: var(--s-urgent); color: #fff; background: var(--s); }
 .statut.depasse { --s: var(--s-depasse); color: #fff; background: var(--s); }
 .statut.inconnu { --s: var(--s-inconnu); }
+.statut.type-biere { --s: var(--accent-lien); }
 @media (prefers-color-scheme: dark) { .statut.urgent, .statut.depasse { color: #1a1210; } }
 .etoiles { color: var(--or); letter-spacing: 1.5px; white-space: nowrap; font-size: .95rem; }
 .lien-noter { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 2px 4px; color: var(--accent-lien); font: inherit; font-size: .82rem; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }

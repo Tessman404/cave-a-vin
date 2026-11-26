@@ -38,6 +38,8 @@ CHAMPS_TEXTE = ["nom", "domaine", "appellation", "region", "pays", "couleur", "c
                 "format", "fournisseur", "accords", "notes", "code_barre", "note_perso", "note_date"]
 CHAMPS_ENTIERS = ["millesime", "garde_debut", "garde_apogee", "garde_fin"]
 CHAMPS_REELS = ["degre", "prix_achat", "valeur"]
+TYPES_BOISSON = ("vin", "biere")
+CHAMPS_BOISSON = ("type_boisson", "style_biere", "date_limite")
 CHAMPS_VIN = CHAMPS_TEXTE + CHAMPS_ENTIERS + CHAMPS_REELS + ["favori"]
 
 # Garde indicative en années après le millésime : (début, apogée, fin), selon le « niveau » du vin.
@@ -191,12 +193,35 @@ def annee_courante():
     return date.today().year
 
 
+def valider_type_boisson(valeur):
+    if valeur not in TYPES_BOISSON:
+        raise ErreurAPI("Type de boisson inconnu : attendu vin ou biere")
+    return valeur
+
+
+def _nettoyer_champ_boisson(champ, valeur):
+    if champ == "type_boisson":
+        return valider_type_boisson(valeur)
+    if champ == "style_biere":
+        if valeur is not None and not isinstance(valeur, str):
+            raise ErreurAPI("Le style de bière doit être un texte")
+        return (valeur or "").strip()
+    if valeur in (None, ""):
+        return None
+    try:
+        if isinstance(valeur, str) and date.fromisoformat(valeur).isoformat() == valeur:
+            return valeur
+    except ValueError:
+        pass
+    raise ErreurAPI("Date limite invalide : attendu AAAA-MM-JJ")
+
+
 def nettoyer_vin(data, partiel=False):
     propre = {}
-    for champ in CHAMPS_VIN:
+    for champ in (*CHAMPS_VIN, *CHAMPS_BOISSON):
         if partiel and champ not in data:
             continue
-        v = data.get(champ)
+        v = data.get(champ, "vin" if champ == "type_boisson" else None)
         if champ in CHAMPS_TEXTE:
             propre[champ] = ("" if v is None else str(v)).strip()
         elif champ in CHAMPS_ENTIERS:
@@ -205,6 +230,8 @@ def nettoyer_vin(data, partiel=False):
             propre[champ] = _reel(v, champ)
         elif champ == "favori":
             propre[champ] = 1 if v in (True, 1, "1", "true", "oui") else 0
+        elif champ in CHAMPS_BOISSON:
+            propre[champ] = _nettoyer_champ_boisson(champ, v)
     if propre.get("code_barre"):
         propre["code_barre"] = re.sub(r"\D", "", propre["code_barre"])
     if propre.get("note_date") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", propre["note_date"]):
@@ -230,6 +257,8 @@ def plateau_apogee(apogee, fin):
 
 
 def statut_garde(vin, annee=None):
+    if vin.get("type_boisson", "vin") != "vin":
+        return "inconnu"
     annee = annee or annee_courante()
     debut, apogee, fin = vin.get("garde_debut"), vin.get("garde_apogee"), vin.get("garde_fin")
     if not debut and not fin:
@@ -248,7 +277,8 @@ def statut_garde(vin, annee=None):
     return "a_boire"
 
 
-def estimer_garde(couleur, millesime, region="", appellation="", prix=None, annee_achat=None, devise="EUR"):
+def estimer_garde(couleur, millesime, region="", appellation="", prix=None, annee_achat=None, devise="EUR",
+                  *, type_boisson="vin"):
     """Fenêtre de dégustation indicative, à affiner par l'utilisateur.
 
     Sans millésime (vin non millésimé, ou millésime inconnu), la garde est comptée à partir de l'année
@@ -256,10 +286,10 @@ def estimer_garde(couleur, millesime, region="", appellation="", prix=None, anne
     (apogée et fin) qu'un vin millésimé du même niveau. Un champagne de grande maison reste ainsi
     « à garder » plusieurs années, un rosé courant est à boire dans l'année ou la suivante.
     """
-    millesime = int(millesime) if millesime else None
-    profil = GARDE.get(couleur)
+    profil = GARDE.get(couleur) if valider_type_boisson(type_boisson) == "vin" else None
     if not profil:
         return {"garde_debut": None, "garde_apogee": None, "garde_fin": None, "niveau": None}
+    millesime = int(millesime) if millesime else None
     niveau = niveau_du_vin(appellation, region, prix, devise)
     d, a, f = profil[niveau]
     resultat = {"niveau": niveau, "niveau_label": NIVEAUX[niveau]}
@@ -293,6 +323,9 @@ FROM vins v LEFT JOIN bouteilles b ON b.vin_id = v.id
 
 def lister_vins(db, filtres):
     where, params = [], []
+    if filtres.get("type_boisson"):
+        where.append("v.type_boisson = ?")
+        params.append(valider_type_boisson(filtres["type_boisson"]))
     q = (filtres.get("q") or "").strip().lower()
     if q:
         for mot in q.split():
@@ -886,7 +919,7 @@ def _lire_casier(db, cave_id):
     bouteilles = db.all(
         """SELECT b.id, b.rangee, b.colonne, b.vin_id, b.cave_id, v.nom, v.millesime, v.couleur, v.domaine,
                   v.appellation, v.region, v.cepages, v.format, v.updated_at, COALESCE(v.photo, '') <> '' AS a_photo,
-                  v.garde_debut, v.garde_apogee, v.garde_fin
+                  v.garde_debut, v.garde_apogee, v.garde_fin, v.type_boisson
            FROM bouteilles b JOIN vins v ON v.id = b.vin_id
            WHERE b.cave_id = ? ORDER BY b.rangee, b.colonne, v.nom""", (cave_id,))
     for b in bouteilles:
@@ -1204,7 +1237,7 @@ def suggerer(db, plat=None, couleur=None, limite=5):
         raise ErreurAPI("Plat inconnu")
     regle = PLATS.get(plat) if plat else None
     resultats = []
-    for vin in lister_vins(db, {"stock": "1", "couleur": couleur or ""}):
+    for vin in lister_vins(db, {"stock": "1", "type_boisson": "vin", "couleur": couleur or ""}):
         if vin["statut"] == "trop_jeune":
             continue
         maturite = BONUS_MATURITE.get(vin["statut"], 0) + (1 if vin["favori"] else 0)
@@ -1239,9 +1272,9 @@ def candidats_cave(db, limite=None, couleurs=""):
                                COALESCE(v.valeur, v.prix_achat) AS valeur
                         FROM bouteilles b JOIN vins v ON v.id = b.vin_id
                         LEFT JOIN caves c ON c.id = b.cave_id LEFT JOIN caves p ON p.id = c.parent_id
-                        WHERE b.rangee IS NULL
+                        WHERE v.type_boisson = 'vin' AND (b.rangee IS NULL
                            OR (COALESCE(c.refrigere, 0) = 0
-                               AND LOWER(COALESCE(c.nom, '') || ' ' || COALESCE(c.nom_casier, '')) NOT LIKE '%frig%')
+                               AND LOWER(COALESCE(c.nom, '') || ' ' || COALESCE(c.nom_casier, '')) NOT LIKE '%frig%'))
                         ORDER BY b.rangee IS NOT NULL, b.id""")
     par_vin = {}
     for l in lignes:
@@ -1317,7 +1350,8 @@ def statistiques(db):
 
     par_statut = {k: 0 for k in STATUTS}
     for v in vins:
-        par_statut[v["statut"]] += v["stock"]
+        if v["type_boisson"] == "vin":
+            par_statut[v["statut"]] += v["stock"]
 
     def resume(v):
         return {k: v[k] for k in ("id", "nom", "domaine", "appellation", "region", "cepages", "format", "millesime", "couleur",
@@ -1337,6 +1371,7 @@ def statistiques(db):
     return {
         "annee": annee,
         "bouteilles": total,
+        "bieres": sum(v["stock"] for v in vins if v["type_boisson"] == "biere"),
         "references": len(vins),
         "sans_emplacement": sans_emplacement,
         "place_libre": place_libre(db),
@@ -1391,7 +1426,7 @@ def autocompletion(db):
 
 # --------------------------------------------------------------------------- import / export
 
-COLONNES_CSV = ["id"] + CHAMPS_VIN + ["quantite"]
+COLONNES_CSV = ["id", *CHAMPS_VIN, "quantite", *CHAMPS_BOISSON]
 
 
 class _PointVirgule(csv.excel):
@@ -1421,6 +1456,8 @@ def importer_csv(db, texte):
         ligne = {(k or "").strip().lower(): (v or "").strip() for k, v in ligne.items()}
         if not ligne.get("nom"):
             continue
+        if not ligne.get("type_boisson"):
+            ligne.pop("type_boisson", None)
         try:
             creer_vin(db, {**ligne, "raison": "inventaire", "garde_source": ""})  # l'IA pourra affiner
             crees += 1
@@ -1447,6 +1484,10 @@ def importer_json(db, donnees):
             colonnes_valides = {r[1] for r in conn.execute(f"PRAGMA table_info({t})")}
             for ligne in donnees.get(t) or []:
                 ligne = {k: v for k, v in ligne.items() if k in colonnes_valides}
+                if t == "vins":
+                    for champ in CHAMPS_BOISSON:
+                        if champ in ligne:
+                            ligne[champ] = _nettoyer_champ_boisson(champ, ligne[champ])
                 if ligne:
                     conn.execute(f"INSERT INTO {t} ({', '.join(ligne)}) VALUES ({', '.join('?' * len(ligne))})",
                                  list(ligne.values()))

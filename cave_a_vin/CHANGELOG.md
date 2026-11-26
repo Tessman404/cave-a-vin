@@ -42,6 +42,9 @@
 
 - **Ajout de l'intégration** : correction du message « Translation error: INVALID_TAG » qui cachait l'explication
   de l'adresse à saisir. L'adresse à mettre est `http://NOM_D_HOTE_DU_MODULE:8099` (nom d'hôte dans l'onglet Info du module).
+- Ajout des fiches bière : brasserie, style, format, degré et date de durabilité minimale. Filtre dédié dans la collection, scanner, entrées, sorties et déplacements sur le plan de cave.
+- Les bases et sauvegardes précédentes restent lisibles. CSV et JSON conservent les nouveaux champs. Les estimations de garde et les accords mets-vins restent réservés au vin.
+- Nouveau capteur Home Assistant **Bières**. Le capteur **Bouteilles** conserve le total général.
 
 ## 1.28.0
 

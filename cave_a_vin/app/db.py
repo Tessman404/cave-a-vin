@@ -122,6 +122,8 @@ class Database:
                                 ("note_perso", "TEXT NOT NULL DEFAULT ''"),  # rappel personnel (1.7.1)
                                 ("note_date", "TEXT NOT NULL DEFAULT ''"),  # date de l'occasion (1.12)
                                 ("note_rappel", "TEXT NOT NULL DEFAULT ''"),  # date pour laquelle on a déjà prévenu
+                                ("type_boisson", "TEXT NOT NULL DEFAULT 'vin' CHECK (type_boisson IN ('vin', 'biere'))"),
+                                ("style_biere", "TEXT NOT NULL DEFAULT ''"), ("date_limite", "TEXT"),
                                 ("photo_verso", "TEXT")):  # photo de la contre-étiquette (1.29)
             if nom not in colonnes:
                 self.conn.execute(f"ALTER TABLE vins ADD COLUMN {nom} {definition}")

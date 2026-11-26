@@ -4,6 +4,7 @@
       "bouteilles": {
         "default": "mdi:bottle-wine"
       },
+      "bieres": {"default": "mdi:beer-outline"},
       "references": {
         "default": "mdi:format-list-bulleted"
       },
