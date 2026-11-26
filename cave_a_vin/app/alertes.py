@@ -55,7 +55,7 @@ def envoyer(reglages, service, titre, message):
 def vins_a_rappeler(db, aujourdhui=None):
     """Vins en cave « à boire vite » qui n'ont pas encore eu leurs rappels, ou dont le dernier date de 15 jours."""
     aujourdhui = aujourdhui or date.today()
-    vins = [v for v in cave.lister_vins(db, {"stock": "1"}) if v["statut"] == "urgent"]
+    vins = [v for v in cave.lister_vins(db, {"stock": "1", "type_boisson": "vin"}) if v["statut"] == "urgent"]
     suivi = {r["vin_id"]: r for r in db.all("SELECT * FROM rappels_fin")}
     choisis = []
     for v in vins:

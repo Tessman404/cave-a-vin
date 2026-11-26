@@ -1,0 +1,175 @@
+const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
+const path = require('node:path');
+const { test } = require('node:test');
+const vm = require('node:vm');
+
+const staticPath = path.join(__dirname, '../app/static');
+const source = readFileSync(path.join(staticPath, 'app.js'), 'utf8');
+
+function app(lang = 'fr') {
+  const context = vm.createContext({
+    document: { readyState: 'loading', addEventListener() {}, querySelector: () => ({ addEventListener() {} }) },
+    window: { addEventListener() {} }, navigator: { language: lang, userAgent: '' }, location: { hash: '' }, URLSearchParams,
+  });
+  const run = (code) => vm.runInContext(code, context);
+  run(readFileSync(path.join(staticPath, 'i18n.js'), 'utf8'));
+  // Load the real application without entering its initial route.
+  assert.match(source, /\nroute\(\);\s*$/);
+  run(source.replace(/\nroute\(\);\s*$/, ''));
+  return { run, context };
+}
+
+test('a legacy reference is wine; only the explicit beer type selects beer', () => {
+  const { run } = app();
+  assert.equal(run('typeof estBiere === "function" && estBiere({ type_boisson: "biere" })'), true);
+  assert.equal(run('estBiere({})'), false);
+  assert.equal(run('estBiere({ type_boisson: "vin" })'), false);
+});
+
+test('beer submission preserves stock, placement and barcode fields and clears wine-only fields', () => {
+  const { run } = app();
+  assert.equal(run('typeof donneesBoisson'), 'function');
+  const payload = run(`JSON.stringify(donneesBoisson({ type_boisson: 'biere', nom: 'Test IPA', domaine: 'Test Brewery',
+    style_biere: 'IPA', date_limite: '2027-01-12', degre: '6.5', format: '33 cl',
+    quantite: '4', cave_id: '2', rangee: '1', colonne: '8', code_barre: '0123456789012',
+    millesime: '2020', garde_fin: '2030', garde_source: 'manuel', cepages: 'Merlot', couleur: 'rouge' }))`);
+  assert.deepEqual(JSON.parse(payload), { type_boisson: 'biere', nom: 'Test IPA', domaine: 'Test Brewery',
+    style_biere: 'IPA', date_limite: '2027-01-12', degre: '6.5', format: '33 cl', quantite: '4', cave_id: '2',
+    rangee: '1', colonne: '8', code_barre: '0123456789012', appellation: '', cepages: '', millesime: '',
+    garde_debut: '', garde_apogee: '', garde_fin: '', garde_source: '', couleur: 'autre' });
+});
+
+test('wine submission preserves existing wine fields and clears beer fields on conversion', () => {
+  const { run } = app();
+  assert.equal(run('typeof donneesBoisson'), 'function');
+  const payload = run(`JSON.stringify(donneesBoisson({ type_boisson: 'vin', couleur: 'rouge', millesime: '2020',
+    garde_source: 'manuel', garde_fin: '2030', date_limite: '2026-06-01', style_biere: 'Stout' }))`);
+  assert.deepEqual(JSON.parse(payload), { type_boisson: 'vin', couleur: 'rouge', millesime: '2020',
+    garde_source: 'manuel', garde_fin: '2030', style_biere: '', date_limite: '' });
+});
+
+function mainStub() {
+  const nodes = new Map();
+  return {
+    querySelector(selector) {
+      if (!nodes.has(selector)) nodes.set(selector, {
+        events: {}, closest() { return this; }, addEventListener(type, handler) { this.events[type] = handler; },
+      });
+      return nodes.get(selector);
+    },
+  };
+}
+
+function collectionApp(lang) {
+  const { run, context } = app(lang);
+  const main = mainStub();
+  const beer = { id: 1, nom: 'Test IPA', type_boisson: 'biere', domaine: 'Test Brewery', style_biere: '<IPA>',
+    date_limite: '2027-01-12', degre: 6.5, format: '33 cl', stock: 2, couleur: 'autre', statut: 'inconnu',
+    bouteilles: [], mouvements: [] };
+  const wine = { id: 2, nom: 'Test Rouge', couleur: 'rouge', millesime: 2020, statut: 'a_boire', stock: 1 };
+  const requests = [];
+  Object.assign(context, { main, beer, wine, setTimeout: (fn) => fn(), clearTimeout() {} });
+  context.request = async (method, endpoint) => {
+    requests.push([method, endpoint]);
+    if (endpoint === 'caves') return [];
+    if (endpoint === 'vins/1') return beer;
+    const params = new URLSearchParams(endpoint.split('?')[1]);
+    return params.get('type_boisson') === 'biere' ? [beer] : [wine, beer];
+  };
+  run(`REF = { couleurs: { rouge: 'Rouge', autre: 'Autre' }, statuts: { a_boire: 'Prêt à boire', inconnu: 'Garde non renseignée' } };
+    CAPACITES = {}; api = request; bouteilleSVG = () => '';`);
+  return { run, main, requests };
+}
+
+test('collection type selector sends a beer filter without stale wine-only filters', async () => {
+  const { run, main, requests } = collectionApp();
+  run('filtresVins.couleur = "rouge"; filtresVins.statut = "a_boire"; filtresVins.q = "tess"');
+  await run('pageVins(main)');
+  assert.match(main.innerHTML, /<select name="type_boisson" aria-label="Type de boisson">/);
+  assert.match(main.querySelector('#resultats').innerHTML, /Test Rouge 2020/);
+  main.querySelector('.filtres').events.input({ target: { name: 'type_boisson', value: 'biere' } });
+  await new Promise(setImmediate);
+  const params = new URLSearchParams(requests.at(-1)[1].split('?')[1]);
+  assert.equal(params.get('type_boisson'), 'biere');
+  assert.equal(params.get('q'), 'tess');
+  assert.equal(params.has('couleur'), false);
+  assert.equal(params.has('statut'), false);
+  assert.match(main.querySelector('#resultats').innerHTML, /Bière/);
+  assert.match(main.querySelector('#resultats').innerHTML, /&lt;IPA&gt;/);
+  assert.doesNotMatch(main.querySelector('#resultats').innerHTML, /Test Rouge/);
+});
+
+test('beer details show brewery, style and best-before date without wine aging controls', async () => {
+  const { run, main } = collectionApp();
+  await run('pageVin(main, 1)');
+  assert.match(main.innerHTML, /Test Brewery/);
+  assert.match(main.innerHTML, /Style de bière.*&lt;IPA&gt;/);
+  assert.match(main.innerHTML, /2027-01-12/);
+  assert.doesNotMatch(main.innerHTML, /id="garde-ia"|Garde non renseignée/);
+  for (const id of ['sortir', 'deplacer', 'entrer']) assert.equal(typeof main.querySelector(`#${id}`).onclick, 'function');
+});
+
+test('outgoing barcode scan routes a beer into the existing stock removal dialog', async () => {
+  const { run, context } = app();
+  const calls = [];
+  context.scan = async () => '0123456789012';
+  context.request = async (method, endpoint) => {
+    calls.push([method, endpoint]);
+    return { local: { id: 1, stock: 2, nom: 'Test IPA', type_boisson: 'biere' } };
+  };
+  context.sortie = (reference, bouteilleId) => calls.push([reference.type_boisson, reference.id, bouteilleId]);
+  await run('scanner = scan; api = request; dialogueSortie = sortie; sortirParCodeBarres()');
+  assert.deepEqual(calls, [['GET', 'scan/0123456789012'], ['biere', 1, null]]);
+});
+
+test('add hub includes a direct link to the beer form beside the original manual option', async () => {
+  const { run, context } = app();
+  Object.assign(context, { main: mainStub(), request: async () => ({ ia: { possible: false } }) });
+  await run('api = request; pageAjouter(main)');
+  assert.match(context.main.innerHTML, /href="#\/vins\/nouveau\?type_boisson=biere"[^>]*>.*Ajouter une bière/);
+  assert.match(context.main.innerHTML, /href="#\/vins\/nouveau"[^>]*>.*Saisir à la main/);
+});
+
+test('preselected beer form uses the shared scanner and submits the scanned barcode', async () => {
+  const { run, context } = app();
+  const main = mainStub();
+  const form = main.querySelector('#formulaire');
+  const fields = ['type_boisson', 'format', 'nom', 'domaine', 'degre', 'garde_debut', 'garde_apogee', 'garde_fin', 'code_barre'];
+  for (const name of fields) form[name] = main.querySelector(name);
+  form.type_boisson.value = 'biere';
+  form.nom.value = 'Test Beer';
+  form.querySelector = (sel) => sel === '.choix-emplacements' ? null : main.querySelector(sel);
+  form.querySelectorAll = () => [];
+  const saved = [];
+  Object.assign(context, { main, FormData: function () { return fields.map((name) => [name, form[name].value ?? '']); },
+    request: async (method, endpoint, data) => {
+      if (method === 'POST') { saved.push(data); return { id: 1 }; }
+      return [];
+    }, scan: async () => '0123456789012' });
+  await run(`REF = { autocompletion: { domaines: [], appellations: [], regions: [], pays: [], cepages: [], fournisseurs: [], formats: [] },
+    couleurs: { rouge: 'Rouge', autre: 'Autre' }, raisons_entree: { achat: 'Achat' } }; CAPACITES = {};
+    api = request; scanner = scan; toast = () => {}; pageFormulaire(main, null, 'type_boisson=biere')`);
+  assert.match(main.innerHTML, /<option value="biere" selected>Bière<\/option>/);
+  assert.equal(form.format.value, '33 cl');
+  assert.equal(main.querySelector('#titre-formulaire').textContent, 'Ajouter une bière');
+  const scanButton = main.querySelector('#scanner-formulaire');
+  assert.equal(typeof scanButton.onclick, 'function');
+  await scanButton.onclick();
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].type_boisson, 'biere');
+  assert.equal(saved[0].code_barre, '0123456789012');
+  assert.equal(saved[0].format, '33 cl');
+});
+
+test('beer-specific form controls have French, English and Italian labels', () => {
+  for (const [lang, labels] of Object.entries({
+    fr: ['Type de boisson', 'Brasserie', 'Style de bière', 'À consommer de préférence avant le'],
+    en: ['Drink type', 'Brewery', 'Beer style', 'Best before'],
+    it: ['Tipo di bevanda', 'Birrificio', 'Stile di birra', 'Da consumarsi preferibilmente entro il'],
+  })) {
+    const { run } = app(lang);
+    assert.equal(run(`JSON.stringify(['Type de boisson', 'Brasserie', 'Style de bière', 'À consommer de préférence avant le'].map(I18N.t))`), JSON.stringify(labels));
+  }
+});

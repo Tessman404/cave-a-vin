@@ -8,6 +8,7 @@ from homeassistant.const import CONF_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -54,6 +55,7 @@ async def test_decouverte_par_le_module(hass: HomeAssistant, cave_url: str) -> N
 async def test_capteurs_actions_et_envies(hass: HomeAssistant, cave_url: str) -> None:
     await _installer(hass, cave_url)
     assert _etat(hass, "bouteilles").state == "5"
+    assert _etat(hass, "bieres").state == "0"
     assert _etat(hass, "valeur").state == "130.0"
     assert _etat(hass, "references").state == "2"
     assert _etat(hass, "rangement_1").state == "3"
@@ -98,3 +100,20 @@ async def test_dechargement(hass: HomeAssistant, cave_url: str) -> None:
     entry = await _installer(hass, cave_url)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_stock_biere_distinct(hass: HomeAssistant, cave_url: str) -> None:
+    entry = await _installer(hass, cave_url)
+    session = async_get_clientsession(hass)
+    donnees = {"nom": "IPA de test", "type_boisson": "biere", "style_biere": "IPA", "quantite": 3}
+    async with session.post(f"{cave_url}/api/vins", json=donnees) as reponse:
+        assert reponse.status == 201
+        biere = await reponse.json()
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _etat(hass, "bieres").state == "3"
+    assert _etat(hass, "bouteilles").state == "8"
+    await hass.services.async_call(DOMAIN, "sortir_bouteille", {"vin_id": biere["id"]}, blocking=True)
+    await hass.async_block_till_done()
+    assert _etat(hass, "bieres").state == "2"
+    assert _etat(hass, "bouteilles").state == "7"

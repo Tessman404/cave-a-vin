@@ -1,13 +1,13 @@
 {
   "domain": "cave_a_vin",
   "name": "Tessvine",
-  "codeowners": ["@Tessman404"],
+  "codeowners": ["@vico34"],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/Tessman404/cave-a-vin",
+  "documentation": "https://github.com/vico34/tessvine",
   "integration_type": "service",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/Tessman404/cave-a-vin/issues",
+  "issue_tracker": "https://github.com/vico34/tessvine/issues",
   "requirements": [],
-  "version": "1.1.0"
+  "version": "1.28.1"
 }

@@ -1,5 +1,11 @@
 # Journal des modifications
 
+## 1.28.1 — édition vins et bières (fork vico34)
+
+- Ajout des fiches bière : brasserie, style, format, degré et date de durabilité minimale. Filtre dédié dans la collection, scanner, entrées, sorties et déplacements sur le plan de cave.
+- Les bases et sauvegardes précédentes restent lisibles. CSV et JSON conservent les nouveaux champs. Les estimations de garde et les accords mets-vins restent réservés au vin.
+- Nouveau capteur Home Assistant **Bières**. Le capteur **Bouteilles** conserve le total général.
+
 ## 1.28.0
 
 - **Noter un vin plus tard (#29)** : dans l'historique et la fiche d'un vin, un lien « Noter » sur chaque sortie permet

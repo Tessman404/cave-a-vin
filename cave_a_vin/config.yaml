@@ -1,8 +1,8 @@
 name: Tessvine
-version: "1.28.0"
+version: "1.28.1"
 slug: cave_a_vin
 description: Gérez votre cave à vin (inventaire, plan de cave, garde, dégustations) directement dans Home Assistant
-url: https://github.com/Tessman404/cave-a-vin
+url: https://github.com/vico34/tessvine
 arch:
   - aarch64
   - amd64

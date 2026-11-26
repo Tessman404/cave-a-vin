@@ -43,6 +43,7 @@
       "bouteilles": {
         "name": "Bouteilles"
       },
+      "bieres": {"name": "Bières"},
       "references": {
         "name": "Références"
       },

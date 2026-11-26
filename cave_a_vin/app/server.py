@@ -53,7 +53,7 @@ def _sante(app, req):
 
 
 _derniere_version = {"quand": 0.0, "valeur": None}
-DEPOT = "https://github.com/Tessman404/cave-a-vin"
+DEPOT = "https://github.com/vico34/tessvine"
 
 
 def _version_tuple(v):
@@ -68,7 +68,7 @@ def _version(app, req):
     if time.time() - _derniere_version["quand"] > 6 * 3600:
         _derniere_version["quand"] = time.time()
         try:
-            with urllib.request.urlopen("https://raw.githubusercontent.com/Tessman404/cave-a-vin/main/cave_a_vin/config.yaml",
+            with urllib.request.urlopen("https://raw.githubusercontent.com/vico34/tessvine/main/cave_a_vin/config.yaml",
                                         timeout=8) as rep:
                 m = re.search(r'^version:\s*"?([\d.]+)', rep.read().decode(errors="replace"), re.M)
                 _derniere_version["valeur"] = m.group(1) if m else None
@@ -122,7 +122,7 @@ def _creer_vin(app, req):
         _enregistrer_photos(app, vin["id"], original, rendu)
         app.brouillons.supprimer(ident)
         vin = cave.lire_vin(app.db, vin["id"])
-    if vin["garde_source"] != "manuel":
+    if vin["type_boisson"] == "vin" and vin["garde_source"] != "manuel":
         app.planificateur.estimer_en_arriere_plan(vin["id"])
     return vin, 201
 
@@ -406,7 +406,8 @@ def _garde(app, req):
         prix = None
     annee_achat = q.get("annee_achat") if (q.get("annee_achat") or "").isdigit() else None
     return cave.estimer_garde(q.get("couleur", "rouge"), q.get("millesime") or None, q.get("region", ""),
-                              q.get("appellation", ""), prix, annee_achat, ia.devise_code(app.reglages()))
+                              q.get("appellation", ""), prix, annee_achat, ia.devise_code(app.reglages()),
+                              type_boisson=q.get("type_boisson", "vin"))
 
 
 @route("GET", "api/candidats-cave")

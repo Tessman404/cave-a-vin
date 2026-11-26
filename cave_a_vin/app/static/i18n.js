@@ -20,6 +20,18 @@ const I18N = (() => {
   // Traduzioni delle schermate principali. Il testo originale francese resta
   // disponibile come fallback per le frasi meno frequenti.
   const IT = {
+    "Vins et bières": "Vini e birre", "Vin": "Vino", "Bière": "Birra", "Vins": "Vini", "Bières": "Birre",
+    "Type de boisson": "Tipo di bevanda", "Toutes les boissons": "Tutte le bevande",
+    "Ajouter une référence": "Aggiungi una bevanda", "Ajouter une bière": "Aggiungi una birra", "Modifier la bière": "Modifica birra",
+    "Fiche de la bière": "Scheda della birra", "Nom de la bière *": "Nome della birra *", "Brasserie": "Birrificio",
+    "Style de bière": "Stile di birra", "À consommer de préférence avant le": "Da consumarsi preferibilmente entro il",
+    "Accords mets & bières": "Abbinamenti cibo e birra", "IPA, stout, pils…": "IPA, stout, pils…",
+    "Bière ajoutée et rangée dans le plan": "Birra aggiunta e sistemata sulla mappa", "Bière ajoutée à la cave": "Birra aggiunta alla cantina", "Bière supprimée": "Birra eliminata",
+    "Nom, producteur, brasserie, code-barres…": "Nome, produttore, birrificio, codice a barre…",
+    "Aucune bière ne correspond à ces critères.": "Nessuna birra corrisponde a questi criteri.",
+    "Aucune référence ne correspond à ces critères.": "Nessun risultato corrisponde a questi criteri.",
+    "Scanner le code-barres": "Scansiona il codice a barre", "Déjà dans votre cave": "Già nella tua cantina",
+    "Ajoutez plutôt des bouteilles à cette référence.": "Aggiungi invece bottiglie a questa scheda.",
     "Accueil":"Home", "Mes vins":"I miei vini", "Plan de cave":"Mappa", "Ajouter":"Aggiungi", "Mets & Vins":"Cibo e vino",
     "Statistiques":"Statistiche", "Envies":"Lista dei desideri", "Historique":"Cronologia", "Réglages":"Impostazioni", "Plus":"Altro",
     "Plus de pages":"Altre pagine", "Navigation principale":"Navigazione principale", "Ajouter un vin":"Aggiungi un vino", "Cave":"Cantina",
@@ -122,6 +134,18 @@ const I18N = (() => {
 
   /* ---------------------------------------------------------------- correspondances exactes */
   const EXACT = {
+    "Vins et bières": "Wines & beers", "Vin": "Wine", "Bière": "Beer", "Vins": "Wines", "Bières": "Beers",
+    "Type de boisson": "Drink type", "Toutes les boissons": "All drinks",
+    "Ajouter une référence": "Add a drink", "Ajouter une bière": "Add a beer", "Modifier la bière": "Edit beer",
+    "Fiche de la bière": "Beer details", "Nom de la bière *": "Beer name *", "Brasserie": "Brewery",
+    "Style de bière": "Beer style", "À consommer de préférence avant le": "Best before",
+    "Accords mets & bières": "Food & beer pairings", "IPA, stout, pils…": "IPA, stout, pilsner…",
+    "Bière ajoutée et rangée dans le plan": "Beer added and placed on the cellar map", "Bière ajoutée à la cave": "Beer added to the cellar", "Bière supprimée": "Beer deleted",
+    "Nom, producteur, brasserie, code-barres…": "Name, producer, brewery, barcode…",
+    "Aucune bière ne correspond à ces critères.": "No beer matches these criteria.",
+    "Aucune référence ne correspond à ces critères.": "No drinks match these criteria.",
+    "Scanner le code-barres": "Scan the barcode", "Déjà dans votre cave": "Already in your cellar",
+    "Ajoutez plutôt des bouteilles à cette référence.": "Add bottles to this entry instead.",
     // navigation
     "Accueil": "Home", "Mes vins": "My wines", "Plan de cave": "Cellar map", "Ajouter": "Add", "Mets & Vins": "Food & Wine",
     "Statistiques": "Statistics", "Envies": "Wishlist", "Historique": "History", "Réglages": "Settings", "Plus": "More",
@@ -529,7 +553,7 @@ const I18N = (() => {
     [/^Supprimer « (.+) »(?: et ses (\d+) étagères?)? \? Ses (\d+) bouteille\(s\) resteront dans votre inventaire, sans emplacement\.$/, (m) => `Delete “${m[1]}”${m[2] ? ` and its ${m[2]} rack(s)` : ""}? Its ${m[3]} bottle(s) will stay in your inventory, without a spot.`],
     [/^Supprimer « (.+) » \? Ses (\d+) bouteille\(s\) resteront dans la cave, sans emplacement précis\.$/, (m) => `Delete “${T(m[1])}”? Its ${m[2]} bottle(s) will stay in the cellar, without a specific spot.`],
     [/^Êtes-vous sûr de vouloir consommer ce vin \?([\s\S]*)$/, (m) => `Are you sure you want to drink this wine?${m[1]}`],
-    [/^Aucun vin de votre cave ne porte le code-barres (.+)$/, (m) => `No wine in your cellar has the barcode ${m[1]}`],
+    [/^Aucune référence de votre cave ne porte le code-barres (.+)$/, (m) => `No drink in your cellar has the barcode ${m[1]}`],
     [/^(.+) : plus aucune bouteille en cave$/, (m) => `${m[1]}: no bottles left in the cellar`],
     [/^Plus assez de place dans « (.+) » \((\d+) emplacement\(s\) libre\(s\)\)$/, (m) => `Not enough room in “${m[1]}” (${m[2]} free spot(s))`],
     [/^(\d+) bouteille\(s\) se trouvent en dehors du nouveau plan : déplacez-les d'abord$/, (m) => `${m[1]} bottle(s) would be outside the new layout: move them first`],
@@ -894,7 +918,7 @@ const I18N = (() => {
     [/^Supprimer « (.+) »(?: et ses (\d+) étagères?)? \? Ses (\d+) bouteille\(s\) resteront dans votre inventaire, sans emplacement\.$/, (m) => `Eliminare « ${m[1]} »${m[2] ? ` e i suoi ${m[2]} scaffali` : ""}? Le sue ${m[3]} bottiglie resteranno nel tuo inventario, senza posto.`],
     [/^Supprimer « (.+) » \? Ses (\d+) bouteille\(s\) resteront dans la cave, sans emplacement précis\.$/, (m) => `Eliminare « ${Ti(m[1])} »? Le sue ${m[2]} bottiglie resteranno nella cantina, senza un posto preciso.`],
     [/^Êtes-vous sûr de vouloir consommer ce vin \?([\s\S]*)$/, (m) => `Vuoi davvero consumare questo vino?${m[1]}`],
-    [/^Aucun vin de votre cave ne porte le code-barres (.+)$/, (m) => `Nessun vino della tua cantina ha il codice a barre ${m[1]}`],
+    [/^Aucune référence de votre cave ne porte le code-barres (.+)$/, (m) => `Nessuna bevanda nella tua cantina ha il codice a barre ${m[1]}`],
     [/^(.+) : plus aucune bouteille en cave$/, (m) => `${m[1]}: nessuna bottiglia rimasta in cantina`],
     [/^Plus assez de place dans « (.+) » \((\d+) emplacement\(s\) libre\(s\)\)$/, (m) => `Non c'è più abbastanza spazio in « ${m[1]} » (${m[2]} ${plur(m[2], "posto libero", "posti liberi")})`],
     [/^(\d+) bouteille\(s\) se trouvent en dehors du nouveau plan : déplacez-les d'abord$/, (m) => `${m[1]} ${plur(m[1], "bottiglia si trova", "bottiglie si trovano")} fuori dalla nuova mappa: spostale prima`],
