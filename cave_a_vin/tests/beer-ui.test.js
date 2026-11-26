@@ -98,6 +98,54 @@ test('collection type selector sends a beer filter without stale wine-only filte
   assert.match(main.querySelector('#resultats').innerHTML, /Bière/);
   assert.match(main.querySelector('#resultats').innerHTML, /&lt;IPA&gt;/);
   assert.doesNotMatch(main.querySelector('#resultats').innerHTML, /Test Rouge/);
+  assert.equal(main.querySelector('select[name=ddm]').hidden, false);
+  main.querySelector('.filtres').events.input({ target: { name: 'ddm', value: 'proche' } });
+  await new Promise(setImmediate);
+  assert.equal(new URLSearchParams(requests.at(-1)[1].split('?')[1]).get('ddm'), 'proche');
+  main.querySelector('.filtres').events.input({ target: { name: 'type_boisson', value: 'vin' } });
+  await new Promise(setImmediate);
+  assert.equal(main.querySelector('select[name=ddm]').hidden, true);
+  assert.equal(new URLSearchParams(requests.at(-1)[1].split('?')[1]).has('ddm'), false);
+});
+
+test('history applies and resets server-side filters and refuses reversed dates', async () => {
+  const { run, context } = app();
+  const main = mainStub();
+  const form = main.querySelector('#filtres-historique');
+  form.fields = {};
+  form.reset = () => { form.fields = {}; };
+  const calls = [];
+  Object.assign(context, { main, FormData: function (value) { return Object.entries(value.fields); },
+    request: async (_, url) => { calls.push(Object.fromEntries(new URLSearchParams(url.split('?')[1]))); return []; } });
+  await run('api = request; pageHistorique(main)');
+  form.fields = { q: ' IPA ', du: '2026-11-01', au: '2026-11-26', type: 'sortie' };
+  await form.onsubmit({ preventDefault() {} });
+  assert.deepEqual(calls.at(-1), { limite: '1000', q: 'IPA', du: '2026-11-01', au: '2026-11-26', type: 'sortie' });
+  form.fields.au = '2026-10-31';
+  await form.onsubmit({ preventDefault() {} });
+  assert.equal(calls.length, 2);
+  assert.match(main.querySelector('#statut-historique').textContent, /date de début/);
+  await main.querySelector('#reset-historique').onclick();
+  assert.deepEqual(calls.at(-1), { limite: '1000' });
+});
+
+test('history CSV download uses the applied filters and not unsaved form edits', async () => {
+  const { run, context } = app();
+  const main = mainStub();
+  const form = main.querySelector('#filtres-historique');
+  form.fields = {};
+  const calls = [], downloads = [];
+  Object.assign(context, { main, FormData: function (value) { return Object.entries(value.fields); },
+    request: async (_, url) => { calls.push(url); return url.startsWith('mouvements.csv?') ? 'csv' : []; },
+    download: (csv, nom) => downloads.push([csv, nom]),
+  });
+  await run('api = request; telechargerCsv = download; pageHistorique(main)');
+  form.fields = { q: 'IPA', type: 'sortie' };
+  await form.onsubmit({ preventDefault() {} });
+  form.fields.q = 'Pils';
+  await main.querySelector('#csv-historique').onclick();
+  assert.equal(calls.at(-1), 'mouvements.csv?limite=1000&q=IPA&type=sortie');
+  assert.deepEqual(downloads, [['csv', 'tessvine-historique.csv']]);
 });
 
 test('beer details show brewery, style and best-before date without wine aging controls', async () => {

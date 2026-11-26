@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Add your wine cellar",
-        "description": "Address of the Tessvine app. With the add-on, use http://<add-on hostname>:8099 (add-on Info tab).",
+        "description": "First install and start the Tessvine add-on. Find its hostname in the Info tab, then enter its address (for example http://local-cave-a-vin:8099). Do not use the Home Assistant address on port 8123.",
         "data": {
           "url": "Address",
           "api_key": "API key (if set)"
@@ -29,6 +29,7 @@
       }
     },
     "error": {
+      "invalid_url": "Enter the Tessvine hostname or full address, for example http://local-cave-a-vin:8099.",
       "cannot_connect": "Cannot reach the cellar at this address.",
       "invalid_auth": "Invalid API key."
     },
@@ -44,6 +45,11 @@
         "name": "Bottles"
       },
       "bieres": {"name": "Beers"},
+      "bieres_ddm_proche": {"name": "Beers best before within 30 days"},
+      "bieres_ddm_depassee": {"name": "Beers past best before"},
+      "spiritueux": {"name": "Spirits in stock"},
+      "spiritueux_ouverts": {"name": "Open spirit bottles"},
+      "spiritueux_volume_servi_ml": {"name": "Total spirits served"},
       "references": {
         "name": "Wines"
       },

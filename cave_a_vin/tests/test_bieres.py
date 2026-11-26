@@ -1,5 +1,7 @@
 """Contrat des références de bière dans l'API existante."""
 
+import csv
+import io
 import sqlite3
 import tempfile
 import threading
@@ -14,6 +16,30 @@ from app.db import Database, SCHEMA
 
 
 class TestBieres(BaseTest):
+    def test_export_csv_historique_respecte_les_filtres_et_neutralise_les_formules(self):
+        biere = self.creer_biere(nom="=1+2", quantite=2)
+        self.creer_biere(nom="Autre", quantite=3)
+        self.appel("POST", f"api/vins/{biere['id']}/sortie", {"quantite": 1, "commentaire": "+note; essai"}, attendu=200)
+        csv_brut = self.appel("GET", "api/mouvements.csv?type=sortie", attendu=200)
+        lignes = list(csv.DictReader(io.StringIO(csv_brut.decode("utf-8-sig")), delimiter=";"))
+        self.assertEqual([(m["boisson"], m["type"], m["quantite"], m["commentaire"]) for m in lignes],
+                         [("'=1+2", "sortie", "1", "'+note; essai")])
+        self.appel("GET", "api/mouvements.csv?du=2026-02-30", attendu=400)
+
+    def test_historique_filtre_par_type_recherche_et_dates(self):
+        biere = self.creer_biere(nom="Brume 100%", quantite=2)
+        self.creer_biere(nom="Brume 100X", quantite=2)
+        self.appel("POST", f"api/vins/{biere['id']}/sortie", {"quantite": 1, "commentaire": "soirée de test"}, attendu=200)
+        mouvements = self.appel("GET", "api/mouvements?limite=1&type=entree&q=100%25", attendu=200)
+        self.assertEqual([m["vin_id"] for m in mouvements], [biere["id"]])
+        jour = mouvements[0]["date"][:10]
+        sorties = self.appel("GET", f"api/mouvements?type=sortie&du={jour}&au={jour}", attendu=200)
+        self.assertEqual([m["vin_id"] for m in sorties], [biere["id"]])
+        self.assertEqual(self.appel("GET", "api/mouvements?q=soir%C3%A9e", attendu=200), sorties)
+        self.assertEqual(self.appel("GET", "api/mouvements?au=2000-01-01", attendu=200), [])
+        for filtres in ("du=2026-02-30", "au=20261126", "du=2026-11-26&au=2026-11-25"):
+            self.appel("GET", f"api/mouvements?{filtres}", attendu=400)
+
     def creer_biere(self, **champs):
         return self.appel("POST", "api/vins", {
             "nom": "Brume", "type_boisson": "biere", "style_biere": "IPA",
@@ -41,6 +67,37 @@ class TestBieres(BaseTest):
             with self.subTest(mauvais=mauvais):
                 self.appel("PUT", chemin, mauvais, attendu=400)
         self.appel("POST", "api/vins", {"nom": "Cidre", "type_boisson": "cidre"}, attendu=400)
+
+    def test_recherche_par_style(self):
+        brune = self.creer_biere(nom="Brume", style_biere="Imperial Stout")
+        self.creer_biere(nom="Voile", style_biere="Pils")
+        self.assertEqual([v["id"] for v in self.appel("GET", "api/vins?q=stout&style_biere=Imperial+Stout", attendu=200)],
+                         [brune["id"]])
+
+    def test_tri_et_filtre_des_dates_biere(self):
+        proche = self.creer_biere(nom="A", date_limite="2026-11-30")
+        ancienne = self.creer_biere(nom="Z", date_limite="2026-11-01")
+        sans_date = self.creer_biere(nom="B", date_limite=None)
+        self.appel("POST", "api/vins", {"nom": "Vin", "quantite": 1}, attendu=201)
+        self.assertEqual([v["id"] for v in self.appel("GET", "api/vins?type_boisson=biere&tri=date_limite", attendu=200)],
+                         [ancienne["id"], proche["id"], sans_date["id"]])
+        self.assertEqual([v["id"] for v in self.appel("GET", "api/vins?ddm=sans_date", attendu=200)], [sans_date["id"]])
+        self.appel("GET", "api/vins?ddm=inconnu", attendu=400)
+
+    def test_tableau_bieres_a_surveiller(self):
+        from datetime import date, timedelta
+
+        aujourd_hui = date.today()
+        passee = self.creer_biere(nom="Passée", date_limite=(aujourd_hui - timedelta(days=1)).isoformat())
+        proche = self.creer_biere(nom="Proche", date_limite=(aujourd_hui + timedelta(days=30)).isoformat())
+        self.creer_biere(nom="Plus tard", date_limite=(aujourd_hui + timedelta(days=31)).isoformat())
+        self.creer_biere(nom="Sans date", date_limite=None)
+        for url in ("api/stats", "api/ha/resume"):
+            dates = self.appel("GET", url, attendu=200)["ddm_bieres"]
+            self.assertEqual((dates["depassees"], dates["proches"], dates["sans_date"]), (2, 2, 2))
+            self.assertEqual([v["id"] for v in dates["a_surveiller"]], [passee["id"], proche["id"]])
+        self.assertEqual([v["id"] for v in self.appel("GET", "api/vins?ddm=a_surveiller&tri=date_limite", attendu=200)],
+                         [passee["id"], proche["id"]])
 
     def test_sauvegardes_csv_et_json(self):
         champs = ("type_boisson", "style_biere", "date_limite", "domaine", "format", "degre", "stock")

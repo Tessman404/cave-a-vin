@@ -185,6 +185,22 @@ Dans le formulaire manuel d’ajout, choisissez **Type de boisson → Bière**. 
 
 Dans la collection, le filtre **Type de boisson → Bières** isole ces références. Les anciennes fiches restent des vins. Le capteur **Bières** de l’intégration Home Assistant donne le nombre d’unités de bière en stock ; le capteur **Bouteilles** reste le total général.
 
+La recherche trouve aussi les styles (IPA, stout, pils…). Dans la vue **Bières**, le filtre de durabilité minimale permet de voir les dates dans les 30 prochains jours, dépassées ou non renseignées ; le tri par date laisse les fiches sans date en dernier.
+
+Dans Home Assistant, deux capteurs distincts comptent les unités en stock dont la DDM arrive dans les 30 jours ou est déjà dépassée. Ils peuvent servir de déclencheurs pour vos automatisations ; aucune notification n’est activée d’office.
+
+Dans **Historique**, recherchez un nom de boisson ou un commentaire, et combinez la recherche avec une période et le type de mouvement. Les dates de début et de fin sont incluses. Les filtres s’appliquent à tout le journal avant la limite d’affichage des 1 000 derniers résultats.
+
+Le bouton **Exporter l’historique en CSV** télécharge jusqu’aux 1 000 mouvements correspondant aux filtres appliqués, avec les dates, quantités, motifs et notes de dégustation. Cet export est distinct du CSV d’inventaire et de la sauvegarde JSON.
+
+### Gérer les spiritueux
+
+Choisissez **Ajouter → Spiritueux**. La fiche peut indiquer la distillerie, la catégorie, le degré et la contenance en mL. La collection se filtre par type de boisson.
+
+Sur la fiche d’un spiritueux, choisissez **Ouvrir la bouteille**, puis **Servir un verre** sur la bouteille concernée. Chaque service réduit le volume restant et laisse la bouteille en stock. Pour retirer une bouteille vide (ou scellée), utilisez l’action de sortie sur cette bouteille précise. Un code-barres déjà connu propose des actions sans changer le stock automatiquement.
+
+Les sauvegardes JSON conservent l’état des bouteilles ouvertes et l’historique des volumes servis. Le CSV d’inventaire conserve les champs de la référence, pas le suivi individuel des bouteilles. L’intégration Home Assistant expose les bouteilles de spiritueux en stock, les bouteilles ouvertes et le volume servi cumulé en mL.
+
 ## 4 bis. Ajouter un vin : scan, photo et IA
 
 ![Ajouter un vin](https://raw.githubusercontent.com/Tessman404/cave-a-vin/main/docs/ajout-assiste.png)

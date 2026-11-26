@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 import voluptuous as vol
 
@@ -16,11 +17,24 @@ from .api import CaveApi, CaveApiError, CaveAuthError
 from .const import CONF_API_KEY, DOMAIN
 
 
-def _normaliser(url: str) -> str:
-    url = url.strip().rstrip("/")
-    if not url.startswith(("http://", "https://")):
+def _normaliser(url: str) -> str | None:
+    url = url.strip()
+    if not url or any(c.isspace() or ord(c) < 32 for c in url) or "\\" in url:
+        return None
+    sans_schema = "://" not in url
+    if sans_schema:
         url = "http://" + url
-    return url
+    try:
+        parts = urlsplit(url)
+        if (parts.scheme not in {"http", "https"} or not parts.hostname
+                or parts.port == 0 or parts.username is not None
+                or "?" in url or "#" in url):
+            return None
+    except ValueError:
+        return None
+    if sans_schema and parts.port is None and parts.path in ("", "/"):
+        return f"http://{parts.netloc}:8099"
+    return url.rstrip("/")
 
 
 class CaveConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -45,14 +59,17 @@ class CaveConfigFlow(ConfigFlow, domain=DOMAIN):
         erreurs: dict[str, str] = {}
         if user_input is not None:
             url = _normaliser(user_input[CONF_URL])
-            await self.async_set_unique_id(url)
-            self._abort_if_unique_id_configured()
-            if not (erreur := await self._tester(url, user_input.get(CONF_API_KEY))):
-                return self.async_create_entry(
-                    title="Tessvine", data={CONF_URL: url, CONF_API_KEY: user_input.get(CONF_API_KEY, "")})
-            erreurs["base"] = erreur
+            if url is None:
+                erreurs[CONF_URL] = "invalid_url"
+            else:
+                await self.async_set_unique_id(url)
+                self._abort_if_unique_id_configured()
+                if not (erreur := await self._tester(url, user_input.get(CONF_API_KEY))):
+                    return self.async_create_entry(
+                        title="Tessvine", data={CONF_URL: url, CONF_API_KEY: user_input.get(CONF_API_KEY, "")})
+                erreurs["base"] = erreur
         schema = vol.Schema({
-            vol.Required(CONF_URL, default=(user_input or {}).get(CONF_URL, "http://")): str,
+            vol.Required(CONF_URL, default=(user_input or {}).get(CONF_URL, "")): str,
             vol.Optional(CONF_API_KEY): str,
         })
         return self.async_show_form(step_id="user", data_schema=schema, errors=erreurs)
@@ -94,12 +111,15 @@ class CaveConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             url = _normaliser(user_input[CONF_URL])
             cle = user_input.get(CONF_API_KEY, entree.data.get(CONF_API_KEY, ""))
-            if not (erreur := await self._tester(url, cle)):
-                return self.async_update_reload_and_abort(
-                    entree, unique_id=url, data_updates={CONF_URL: url, CONF_API_KEY: cle})
-            erreurs["base"] = erreur
+            if url is None:
+                erreurs[CONF_URL] = "invalid_url"
+            else:
+                if not (erreur := await self._tester(url, cle)):
+                    return self.async_update_reload_and_abort(
+                        entree, unique_id=url, data_updates={CONF_URL: url, CONF_API_KEY: cle})
+                erreurs["base"] = erreur
         schema = vol.Schema({
-            vol.Required(CONF_URL, default=entree.data[CONF_URL]): str,
+            vol.Required(CONF_URL, default=(user_input or {}).get(CONF_URL, entree.data[CONF_URL])): str,
             vol.Optional(CONF_API_KEY): str,
         })
         return self.async_show_form(step_id="reconfigure", data_schema=schema, errors=erreurs)

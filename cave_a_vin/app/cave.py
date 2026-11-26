@@ -4,7 +4,7 @@ import csv
 import io
 import json
 import re
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 
 from .db import maintenant
 
@@ -38,8 +38,9 @@ CHAMPS_TEXTE = ["nom", "domaine", "appellation", "region", "pays", "couleur", "c
                 "format", "fournisseur", "accords", "notes", "code_barre", "note_perso", "note_date"]
 CHAMPS_ENTIERS = ["millesime", "garde_debut", "garde_apogee", "garde_fin"]
 CHAMPS_REELS = ["degre", "prix_achat", "valeur"]
-TYPES_BOISSON = ("vin", "biere")
-CHAMPS_BOISSON = ("type_boisson", "style_biere", "date_limite")
+TYPES_BOISSON = ("vin", "biere", "spiritueux")
+CHAMPS_BOISSON = ("type_boisson", "style_biere", "date_limite", "categorie_spiritueux", "contenance_ml")
+JOURS_DDM_PROCHE = 30
 CHAMPS_VIN = CHAMPS_TEXTE + CHAMPS_ENTIERS + CHAMPS_REELS + ["favori"]
 
 # Garde indicative en années après le millésime : (début, apogée, fin), selon le « niveau » du vin.
@@ -195,13 +196,25 @@ def annee_courante():
 
 def valider_type_boisson(valeur):
     if valeur not in TYPES_BOISSON:
-        raise ErreurAPI("Type de boisson inconnu : attendu vin ou biere")
+        raise ErreurAPI("Type de boisson inconnu : attendu vin, biere ou spiritueux")
+    return valeur
+
+
+def _ml_positifs(valeur, champ):
+    if type(valeur) is not int or not 0 < valeur < 2**63:
+        raise ErreurAPI(f"« {champ} » doit être un entier strictement positif (en mL)")
     return valeur
 
 
 def _nettoyer_champ_boisson(champ, valeur):
     if champ == "type_boisson":
         return valider_type_boisson(valeur)
+    if champ == "contenance_ml":
+        return None if valeur is None else _ml_positifs(valeur, champ)
+    if champ == "categorie_spiritueux":
+        if valeur is not None and not isinstance(valeur, str):
+            raise ErreurAPI("La catégorie de spiritueux doit être un texte")
+        return (valeur or "").strip()
     if champ == "style_biere":
         if valeur is not None and not isinstance(valeur, str):
             raise ErreurAPI("Le style de bière doit être un texte")
@@ -325,11 +338,31 @@ def lister_vins(db, filtres):
     if filtres.get("type_boisson"):
         where.append("v.type_boisson = ?")
         params.append(valider_type_boisson(filtres["type_boisson"]))
+    if style := (filtres.get("style_biere") or "").strip():
+        where.append("v.type_boisson = 'biere' AND LOWER(v.style_biere) = LOWER(?)")
+        params.append(style)
+    if ddm := filtres.get("ddm"):
+        where.append("v.type_boisson = 'biere'")
+        aujourd_hui = date.today()
+        if ddm == "proche":
+            where.append("v.date_limite BETWEEN ? AND ?")
+            params.extend((aujourd_hui.isoformat(), (aujourd_hui + timedelta(days=JOURS_DDM_PROCHE)).isoformat()))
+        elif ddm == "a_surveiller":
+            where.append("v.date_limite <= ?")
+            params.append((aujourd_hui + timedelta(days=JOURS_DDM_PROCHE)).isoformat())
+        elif ddm == "depassee":
+            where.append("v.date_limite < ?")
+            params.append(aujourd_hui.isoformat())
+        elif ddm == "sans_date":
+            where.append("v.date_limite IS NULL")
+        else:
+            raise ErreurAPI("Filtre de date de durabilité minimale inconnu")
     q = (filtres.get("q") or "").strip().lower()
     if q:
         for mot in q.split():
             where.append("(LOWER(v.nom || ' ' || v.domaine || ' ' || v.appellation || ' ' || v.region || ' ' || v.cepages"
-                         " || ' ' || v.pays || ' ' || IFNULL(v.millesime, '') || ' ' || v.code_barre) LIKE ?)")
+                         " || ' ' || v.pays || ' ' || IFNULL(v.millesime, '') || ' ' || v.code_barre"
+                         " || ' ' || v.style_biere || ' ' || v.categorie_spiritueux) LIKE ?)")
             params.append(f"%{mot}%")
     for champ in ("couleur", "region", "pays", "appellation"):
         if filtres.get(champ):
@@ -360,6 +393,7 @@ def lister_vins(db, filtres):
         "stock": "stock DESC, LOWER(v.nom)",
         "recent": "v.created_at DESC",
         "garde": "v.garde_fin IS NULL, v.garde_fin, LOWER(v.nom)",
+        "date_limite": "v.date_limite IS NULL, v.date_limite, LOWER(v.nom)",
         "valeur": "COALESCE(v.valeur, v.prix_achat) IS NULL, COALESCE(v.valeur, v.prix_achat) DESC",
     }.get(filtres.get("tri") or "nom", "LOWER(v.nom), v.millesime")
     sql += " ORDER BY " + tri
@@ -440,6 +474,11 @@ def modifier_vin(db, vin_id, data):
     if vin:
         vin["updated_at"] = maintenant()
         with db.transaction() as conn:
+            if "type_boisson" in vin and vin["type_boisson"] != "spiritueux":
+                conn.execute("BEGIN IMMEDIATE")
+                if conn.execute("SELECT 1 FROM bouteilles WHERE vin_id = ? AND date_ouverture IS NOT NULL",
+                                (vin_id,)).fetchone():
+                    raise ErreurAPI("Retirez les bouteilles ouvertes avant de changer le type de boisson", 409)
             conn.execute(f"UPDATE vins SET {', '.join(f'{k} = ?' for k in vin)} WHERE id = ?",
                          [*vin.values(), vin_id])
     return lire_vin(db, vin_id)
@@ -634,6 +673,50 @@ def ajouter_bouteilles(db, vin_id, data):
     return lire_vin(db, vin_id)
 
 
+def _lire_bouteille_spiritueux(conn, bouteille_id):
+    if not 0 < bouteille_id < 2**63:
+        raise ErreurAPI("Bouteille introuvable", 404)
+    bouteille = conn.execute("""SELECT b.*, v.type_boisson, v.contenance_ml, v.nom AS vin_nom
+                                 FROM bouteilles b JOIN vins v ON v.id = b.vin_id
+                                 WHERE b.id = ?""", (bouteille_id,)).fetchone()
+    if not bouteille:
+        raise ErreurAPI("Bouteille introuvable", 404)
+    if bouteille["type_boisson"] != "spiritueux":
+        raise ErreurAPI("Cette opération est réservée aux spiritueux", 409)
+    return bouteille
+
+
+def ouvrir_bouteille(db, bouteille_id):
+    with db.transaction() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        bouteille = _lire_bouteille_spiritueux(conn, bouteille_id)
+        if bouteille["date_ouverture"] is not None:
+            raise ErreurAPI("Cette bouteille est déjà ouverte", 409)
+        contenance = bouteille["contenance_ml"]
+        if contenance is None:
+            raise ErreurAPI("Renseignez la contenance avant d'ouvrir cette bouteille", 409)
+        conn.execute("""UPDATE bouteilles SET date_ouverture = ?, volume_initial_ml = ?, volume_restant_ml = ?
+                        WHERE id = ?""", (date.today().isoformat(), contenance, contenance, bouteille_id))
+        return dict(conn.execute("SELECT * FROM bouteilles WHERE id = ?", (bouteille_id,)).fetchone())
+
+
+def servir_bouteille(db, bouteille_id, data):
+    volume = _ml_positifs(data.get("volume_ml"), "volume_ml")
+    with db.transaction() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        bouteille = _lire_bouteille_spiritueux(conn, bouteille_id)
+        if bouteille["date_ouverture"] is None:
+            raise ErreurAPI("Ouvrez cette bouteille avant de servir", 409)
+        if volume > bouteille["volume_restant_ml"]:
+            raise ErreurAPI("Le volume servi dépasse le volume restant", 409)
+        conn.execute("UPDATE bouteilles SET volume_restant_ml = volume_restant_ml - ? WHERE id = ?",
+                     (volume, bouteille_id))
+        conn.execute("""INSERT INTO services_spiritueux (bouteille_id, vin_id, vin_nom, volume_ml, date)
+                        VALUES (?, ?, ?, ?, ?)""",
+                     (bouteille_id, bouteille["vin_id"], bouteille["vin_nom"], volume, maintenant()))
+        return dict(conn.execute("SELECT * FROM bouteilles WHERE id = ?", (bouteille_id,)).fetchone())
+
+
 def sortir_bouteilles(db, vin_id, data):
     quantite = _entier(data.get("quantite"), "quantite") or 1
     raison = data.get("raison") or "bue"
@@ -661,7 +744,8 @@ def sortir_bouteilles(db, vin_id, data):
             if len(ids) < quantite or quantite < 1:
                 raise ErreurAPI(f"Stock insuffisant ({len(ids)} bouteille(s) en cave)", 409)
         retirees = [dict(r) for r in conn.execute(
-            f"SELECT id, cave_id, rangee, colonne, date_entree FROM bouteilles WHERE id IN ({','.join('?' * len(ids))})", ids)]
+            f"SELECT id, cave_id, rangee, colonne, date_entree, date_ouverture, volume_initial_ml, volume_restant_ml "
+            f"FROM bouteilles WHERE id IN ({','.join('?' * len(ids))})", ids)]
         annulation = {"bouteilles": retirees}
         if data.get("effacer_note"):
             ancienne = conn.execute("SELECT note_perso, note_date FROM vins WHERE id = ?", (vin_id,)).fetchone()
@@ -686,6 +770,7 @@ def annuler_sortie(db, mouvement_id):
     """Remet les bouteilles sorties à leur place exacte (ou en vrac dans la même cave si la place a été reprise),
     rétablit la note personnelle si elle avait été effacée, et retire la sortie de l'historique."""
     with db.transaction() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         m = conn.execute("SELECT * FROM mouvements WHERE id = ?", (mouvement_id,)).fetchone()
         if not m or m["type"] != "sortie" or not m["annulation"]:
             raise ErreurAPI("Cette sortie ne peut pas être annulée", 404)
@@ -696,15 +781,21 @@ def annuler_sortie(db, mouvement_id):
         if ecart > DELAI_ANNULATION:
             raise ErreurAPI("Trop tard pour annuler cette sortie : ajoutez la bouteille à la main", 409)
         infos = json.loads(m["annulation"])
+        if any(b.get("date_ouverture") for b in infos["bouteilles"]) and not conn.execute(
+                "SELECT 1 FROM vins WHERE id = ? AND type_boisson = 'spiritueux'", (m["vin_id"],)).fetchone():
+            raise ErreurAPI("La référence n'est plus un spiritueux", 409)
         for b in infos["bouteilles"]:
             libre = b["rangee"] is None or not conn.execute(
                 "SELECT 1 FROM bouteilles WHERE cave_id = ? AND rangee = ? AND colonne = ?",
                 (b["cave_id"], b["rangee"], b["colonne"])).fetchone()
             existe_cave = b["cave_id"] is None or conn.execute("SELECT 1 FROM caves WHERE id = ?", (b["cave_id"],)).fetchone()
-            conn.execute("INSERT INTO bouteilles (vin_id, cave_id, rangee, colonne, date_entree) VALUES (?, ?, ?, ?, ?)",
-                         (m["vin_id"], b["cave_id"] if existe_cave else None,
+            # Une bouteille ouverte conserve son identifiant pour retrouver l'historique des services.
+            conn.execute("""INSERT INTO bouteilles (id, vin_id, cave_id, rangee, colonne, date_entree,
+                                                    date_ouverture, volume_initial_ml, volume_restant_ml)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                         (b["id"] if b.get("date_ouverture") else None, m["vin_id"], b["cave_id"] if existe_cave else None,
                           b["rangee"] if libre and existe_cave else None, b["colonne"] if libre and existe_cave else None,
-                          b["date_entree"]))
+                          b["date_entree"], b.get("date_ouverture"), b.get("volume_initial_ml"), b.get("volume_restant_ml")))
         if infos.get("note"):
             conn.execute("UPDATE vins SET note_perso = ?, note_date = ? WHERE id = ?",
                          (infos["note"]["note_perso"], infos["note"]["note_date"], m["vin_id"]))
@@ -1263,6 +1354,36 @@ def place_libre(db):
     return None
 
 
+def suivi_ddm_bieres(bieres):
+    date_locale = date.today()
+    aujourd_hui = date_locale.isoformat()
+    horizon = (date_locale + timedelta(days=JOURS_DDM_PROCHE)).isoformat()
+    suivi = {"depassees": 0, "proches": 0, "sans_date": 0, "a_surveiller": []}
+    for biere in bieres:
+        ddm = biere["date_limite"]
+        if not ddm:
+            suivi["sans_date"] += biere["stock"]
+        elif ddm <= horizon:
+            etat = "depassees" if ddm < aujourd_hui else "proches"
+            suivi[etat] += biere["stock"]
+            champs = ("id", "nom", "domaine", "style_biere", "date_limite", "stock")
+            suivi["a_surveiller"].append({**{k: biere[k] for k in champs}, "depassee": etat == "depassees"})
+    suivi["a_surveiller"].sort(key=lambda b: (b["date_limite"], b["nom"].casefold()))
+    suivi["a_surveiller"] = suivi["a_surveiller"][:8]
+    return suivi
+
+
+def _resume_spiritueux(db):
+    with db.transaction() as conn:
+        conn.execute("BEGIN")
+        stock, ouverts = conn.execute("""SELECT COUNT(*), COUNT(b.date_ouverture)
+                                           FROM bouteilles b JOIN vins v ON v.id = b.vin_id
+                                           WHERE v.type_boisson = 'spiritueux'""").fetchone()
+        # L'historique inclut aussi les bouteilles sorties et les références supprimées.
+        servi = sum(r[0] for r in conn.execute("SELECT volume_ml FROM services_spiritueux"))
+    return {"spiritueux": stock, "spiritueux_ouverts": ouverts, "spiritueux_volume_servi_ml": servi}
+
+
 def statistiques(db):
     annee = annee_courante()
     vins = lister_vins(db, {"stock": "1"})
@@ -1299,10 +1420,13 @@ def statistiques(db):
     non_rangees = db.scalar("SELECT COUNT(*) FROM bouteilles WHERE cave_id IS NULL") or 0
     sans_emplacement = db.scalar(f"""SELECT COUNT(*) FROM bouteilles b LEFT JOIN caves c ON c.id = b.cave_id
                                     WHERE b.rangee IS NULL AND {SANS_PLAN_EXCLU}""") or 0  # hors cave, ou en cave à plan sans case
+    bieres = [v for v in vins if v["type_boisson"] == "biere"]
     return {
         "annee": annee,
         "bouteilles": total,
-        "bieres": sum(v["stock"] for v in vins if v["type_boisson"] == "biere"),
+        "bieres": sum(v["stock"] for v in bieres),
+        "ddm_bieres": suivi_ddm_bieres(bieres),
+        **_resume_spiritueux(db),
         "references": len(vins),
         "sans_emplacement": sans_emplacement,
         "place_libre": place_libre(db),
@@ -1333,11 +1457,47 @@ def statistiques(db):
     }
 
 
-def lister_mouvements(db, limite=200, type_=None):
+def lister_mouvements(db, limite=200, type_=None, *, q=None, du=None, au=None):
     if type_ and type_ not in ("entree", "sortie"):
         raise ErreurAPI("Type de mouvement inconnu")
-    sql = "SELECT * FROM mouvements" + (" WHERE type = ?" if type_ else "") + " ORDER BY date DESC, id DESC LIMIT ?"
-    return db.all(sql, ((type_,) if type_ else ()) + (max(1, min(int(limite), 5000)),))
+    conditions, params = [], []
+    if type_:
+        conditions.append("type = ?")
+        params.append(type_)
+    for jour in (du, au):
+        if jour:
+            try:
+                if date.fromisoformat(jour).isoformat() != jour:
+                    raise ValueError
+            except ValueError:
+                raise ErreurAPI("Date invalide, format attendu : AAAA-MM-JJ") from None
+    if du and au and du > au:
+        raise ErreurAPI("La date de début doit précéder ou être égale à la date de fin")
+    if du:
+        conditions.append("date >= ?")
+        params.append(du)
+    if au:
+        conditions.append("substr(date, 1, 10) <= ?")
+        params.append(au)
+    if q and (recherche := q.strip()):
+        conditions.append("(vin_nom LIKE ? ESCAPE '!' OR commentaire LIKE ? ESCAPE '!')")
+        motif = "%" + recherche.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%"
+        params.extend((motif, motif))
+    sql = "SELECT * FROM mouvements" + (" WHERE " + " AND ".join(conditions) if conditions else "")
+    return db.all(sql + " ORDER BY date DESC, id DESC LIMIT ?", (*params, max(1, min(int(limite), 5000))))
+
+
+def exporter_mouvements_csv(mouvements):
+    colonnes = ("date", "boisson", "millesime", "type", "quantite", "raison", "note", "commentaire")
+    contenu = io.StringIO()
+    redacteur = csv.writer(contenu, delimiter=";")
+    redacteur.writerow(colonnes)
+    for mouvement in mouvements:
+        valeurs = [mouvement["vin_nom" if champ == "boisson" else champ] for champ in colonnes]
+        redacteur.writerow("'" + v if isinstance(v, str) and (
+            v.startswith(("\t", "\r", "\n")) or v.lstrip().startswith(("=", "+", "-", "@", "＝", "＋", "－", "＠"))
+        ) else v for v in valeurs)
+    return contenu.getvalue().encode("utf-8-sig")
 
 
 def autocompletion(db):
@@ -1388,6 +1548,11 @@ def importer_csv(db, texte):
         if not ligne.get("type_boisson"):
             ligne.pop("type_boisson", None)
         try:
+            if "contenance_ml" in ligne:
+                ml = ligne["contenance_ml"]
+                if ml and not re.fullmatch(r"[0-9]{1,19}", ml):
+                    raise ErreurAPI("Contenance invalide : attendu un entier positif en mL")
+                ligne["contenance_ml"] = int(ml) if ml else None
             creer_vin(db, {**ligne, "raison": "inventaire", "garde_source": ""})  # l'IA pourra affiner
             crees += 1
         except ErreurAPI as e:
@@ -1395,17 +1560,40 @@ def importer_csv(db, texte):
     return {"vins_crees": crees, "erreurs": erreurs}
 
 
-TABLES_SAUVEGARDE = ["caves", "filtres", "vins", "bouteilles", "mouvements", "envies"]
+TABLES_SAUVEGARDE = ["caves", "filtres", "vins", "bouteilles", "mouvements", "envies", "services_spiritueux"]
 
 
 def exporter_json(db):
-    return {"format": "cave-a-vin", "version": 1, "exporte_le": maintenant(),
-            **{t: db.all(f"SELECT * FROM {t} ORDER BY id") for t in TABLES_SAUVEGARDE}}
+    with db.transaction() as conn:
+        conn.execute("BEGIN")  # même instantané pour les volumes des bouteilles et les services
+        return {"format": "cave-a-vin", "version": 1, "exporte_le": maintenant(),
+                "bouteilles_sequence": db.scalar("SELECT seq FROM sqlite_sequence WHERE name = 'bouteilles'") or 0,
+                **{t: db.all(f"SELECT * FROM {t} ORDER BY id") for t in TABLES_SAUVEGARDE}}
+
+
+def _valider_ouverture_importee(conn, ligne):
+    jour = ligne.get("date_ouverture")
+    initial, restant = ligne.get("volume_initial_ml"), ligne.get("volume_restant_ml")
+    if jour is None and initial is None and restant is None:
+        return  # sauvegarde antérieure ou bouteille fermée
+    try:
+        if date.fromisoformat(jour).isoformat() != jour:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ErreurAPI("Date d'ouverture invalide dans la sauvegarde") from None
+    if not (type(initial) is type(restant) is int and 0 <= restant <= initial < 2**63 and initial > 0):
+        raise ErreurAPI("Volumes de bouteille invalides dans la sauvegarde")
+    if not conn.execute("SELECT 1 FROM vins WHERE id = ? AND type_boisson = 'spiritueux'",
+                        (ligne.get("vin_id"),)).fetchone():
+        raise ErreurAPI("Une bouteille ouverte doit être associée à un spiritueux")
 
 
 def importer_json(db, donnees):
     if not isinstance(donnees, dict) or donnees.get("format") != "cave-a-vin":
         raise ErreurAPI("Ce fichier n'est pas une sauvegarde de Tessvine")
+    sequence = donnees.get("bouteilles_sequence", 0)
+    if type(sequence) is not int or not 0 <= sequence < 2**63:
+        raise ErreurAPI("Séquence de bouteilles invalide dans la sauvegarde")
     with db.transaction() as conn:
         for t in reversed(TABLES_SAUVEGARDE):
             conn.execute(f"DELETE FROM {t}")
@@ -1417,7 +1605,22 @@ def importer_json(db, donnees):
                     for champ in CHAMPS_BOISSON:
                         if champ in ligne:
                             ligne[champ] = _nettoyer_champ_boisson(champ, ligne[champ])
+                elif t == "bouteilles":
+                    _valider_ouverture_importee(conn, ligne)
+                elif t == "services_spiritueux":
+                    _ml_positifs(ligne.get("volume_ml"), "volume_ml")
+                    identifiant = ligne.get("bouteille_id")
+                    if type(identifiant) is not int or not 0 < identifiant < 2**63:
+                        raise ErreurAPI("Identifiant de bouteille invalide dans l'historique des services")
                 if ligne:
                     conn.execute(f"INSERT INTO {t} ({', '.join(ligne)}) VALUES ({', '.join('?' * len(ligne))})",
                                  list(ligne.values()))
+        # Ne pas attribuer à une nouvelle bouteille l'identifiant d'une bouteille déjà sortie.
+        historique = conn.execute("SELECT MAX(bouteille_id) FROM services_spiritueux").fetchone()[0] or 0
+        actuel = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'bouteilles'").fetchone()
+        sequence = max(sequence, historique, actuel[0] if actuel else 0)
+        if actuel:
+            conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = 'bouteilles'", (sequence,))
+        elif sequence:
+            conn.execute("INSERT INTO sqlite_sequence (name, seq) VALUES ('bouteilles', ?)", (sequence,))
     return {t: len(donnees.get(t) or []) for t in TABLES_SAUVEGARDE}

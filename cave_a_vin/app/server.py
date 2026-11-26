@@ -420,6 +420,17 @@ def _non_rangees(app, req):
     return cave.bouteilles_sans_emplacement(app.db)
 
 
+@route("POST", r"api/bouteilles/(\d+)/ouvrir")
+def _ouvrir_bouteille(app, req, bouteille_id):
+    req.json()
+    return cave.ouvrir_bouteille(app.db, int(bouteille_id))
+
+
+@route("POST", r"api/bouteilles/(\d+)/servir")
+def _servir_bouteille(app, req, bouteille_id):
+    return cave.servir_bouteille(app.db, int(bouteille_id), req.json())
+
+
 @route("PUT", r"api/bouteilles/(\d+)")
 def _deplacer(app, req, bouteille_id):
     return cave.deplacer_bouteille(app.db, int(bouteille_id), req.json())
@@ -457,7 +468,14 @@ def _mouvements(app, req):
         limite = int(req.query.get("limite", 200))
     except ValueError:
         raise ErreurAPI("Limite invalide")
-    return cave.lister_mouvements(app.db, limite, req.query.get("type"))
+    return cave.lister_mouvements(app.db, limite, req.query.get("type"), q=req.query.get("q"),
+                                  du=req.query.get("du"), au=req.query.get("au"))
+
+
+@route("GET", r"api/mouvements\.csv")
+def _mouvements_csv(app, req):
+    return Reponse(cave.exporter_mouvements_csv(_mouvements(app, req)), "text/csv; charset=utf-8",
+                   entetes={"Content-Disposition": 'attachment; filename="tessvine-historique.csv"'})
 
 
 @route("GET", "api/envies")

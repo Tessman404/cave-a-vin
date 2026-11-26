@@ -1,5 +1,6 @@
 """Tests de l'intégration Home Assistant, contre une vraie instance de l'application."""
 
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from homeassistant import config_entries
@@ -14,6 +15,7 @@ from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.cave_a_vin.const import CONF_API_KEY, DOMAIN
+from custom_components.cave_a_vin.config_flow import _normaliser
 
 
 async def _installer(hass: HomeAssistant, url: str) -> MockConfigEntry:
@@ -30,9 +32,18 @@ def _etat(hass: HomeAssistant, cle: str):
     return hass.states.get(entity_id)
 
 
+def test_adresse_courte_et_proxy():
+    assert _normaliser("local-cave-a-vin") == "http://local-cave-a-vin:8099"
+    assert _normaliser("[fd00::1]") == "http://[fd00::1]:8099"
+    assert _normaliser("https://tessvine.example/cave/") == "https://tessvine.example/cave"
+
+
 async def test_ajout_manuel(hass: HomeAssistant, cave_url: str) -> None:
     res = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     assert res["type"] is FlowResultType.FORM
+    for adresse in ("", "http://", "https://", "ftp://example.test", "http://cave:abc", "http://a b", "http://user:pass@cave:8099"):
+        res = await hass.config_entries.flow.async_configure(res["flow_id"], {CONF_URL: adresse})
+        assert res["errors"] == {CONF_URL: "invalid_url"}
     res = await hass.config_entries.flow.async_configure(res["flow_id"], {CONF_URL: "http://127.0.0.1:1"})
     assert res["errors"] == {"base": "cannot_connect"}
     res = await hass.config_entries.flow.async_configure(res["flow_id"], {CONF_URL: cave_url.replace("http://", "")})
@@ -105,15 +116,27 @@ async def test_dechargement(hass: HomeAssistant, cave_url: str) -> None:
 async def test_stock_biere_distinct(hass: HomeAssistant, cave_url: str) -> None:
     entry = await _installer(hass, cave_url)
     session = async_get_clientsession(hass)
-    donnees = {"nom": "IPA de test", "type_boisson": "biere", "style_biere": "IPA", "quantite": 3}
+    donnees = {"nom": "IPA de test", "type_boisson": "biere", "style_biere": "IPA", "quantite": 3,
+               "date_limite": "2000-01-01"}
     async with session.post(f"{cave_url}/api/vins", json=donnees) as reponse:
         assert reponse.status == 201
         biere = await reponse.json()
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert _etat(hass, "bieres").state == "3"
+    assert _etat(hass, "bieres_ddm_proche").state == "0"
+    assert _etat(hass, "bieres_ddm_depassee").state == "3"
     assert _etat(hass, "bouteilles").state == "8"
     await hass.services.async_call(DOMAIN, "sortir_bouteille", {"vin_id": biere["id"]}, blocking=True)
     await hass.async_block_till_done()
     assert _etat(hass, "bieres").state == "2"
+    assert _etat(hass, "bieres_ddm_depassee").state == "2"
+    assert _etat(hass, "bouteilles").state == "7"
+    ddm = (date.today() + timedelta(days=7)).isoformat()
+    async with session.put(f"{cave_url}/api/vins/{biere['id']}", json={"date_limite": ddm}) as reponse:
+        assert reponse.status == 200
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _etat(hass, "bieres_ddm_proche").state == "2"
+    assert _etat(hass, "bieres_ddm_depassee").state == "0"
     assert _etat(hass, "bouteilles").state == "7"

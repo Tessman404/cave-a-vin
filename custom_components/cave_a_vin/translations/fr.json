@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Ajouter votre cave à vin",
-        "description": "Adresse de l'application Tessvine. Avec le module complémentaire, utilisez http://<nom d'hôte du module>:8099 (onglet Info du module).",
+        "description": "Installez et démarrez d’abord le module complémentaire Tessvine. Dans son onglet Info, relevez son nom d’hôte, puis saisissez son adresse (exemple : http://local-cave-a-vin:8099). N’utilisez pas l’adresse de Home Assistant sur le port 8123.",
         "data": {
           "url": "Adresse",
           "api_key": "Clé d'API (si définie)"
@@ -29,7 +29,8 @@
       }
     },
     "error": {
-      "cannot_connect": "Impossible de joindre la cave à cette adresse.",
+      "invalid_url": "Saisissez le nom d’hôte ou l’adresse complète de Tessvine, par exemple http://local-cave-a-vin:8099.",
+      "cannot_connect": "Tessvine ne répond pas. Vérifiez que le module est démarré et que son adresse et son port sont corrects.",
       "invalid_auth": "Clé d'API invalide."
     },
     "abort": {
@@ -44,6 +45,11 @@
         "name": "Bouteilles"
       },
       "bieres": {"name": "Bières"},
+      "bieres_ddm_proche": {"name": "Bières dont la DDM arrive sous 30 jours"},
+      "bieres_ddm_depassee": {"name": "Bières dont la DDM est dépassée"},
+      "spiritueux": {"name": "Spiritueux en stock"},
+      "spiritueux_ouverts": {"name": "Bouteilles de spiritueux ouvertes"},
+      "spiritueux_volume_servi_ml": {"name": "Volume total de spiritueux servi"},
       "references": {
         "name": "Références"
       },

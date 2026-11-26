@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Aggiungi la tua cantina",
-        "description": "Indirizzo dell’app Tessvine. Con il componente aggiuntivo, usa http://<nome-host>:8099 (scheda Informazioni del componente).",
+        "description": "Installa e avvia il componente aggiuntivo Tessvine. Trova il nome host nella scheda Informazioni e inserisci il suo indirizzo (per esempio http://local-cave-a-vin:8099). Non usare l’indirizzo di Home Assistant sulla porta 8123.",
         "data": {
           "url": "Indirizzo",
           "api_key": "Chiave API (se impostata)"
@@ -29,6 +29,7 @@
       }
     },
     "error": {
+      "invalid_url": "Inserisci il nome host o l’indirizzo completo di Tessvine, per esempio http://local-cave-a-vin:8099.",
       "cannot_connect": "Impossibile raggiungere la cantina a questo indirizzo.",
       "invalid_auth": "Chiave API non valida."
     },
@@ -44,6 +45,11 @@
         "name": "Bottiglie"
       },
       "bieres": {"name": "Birre"},
+      "bieres_ddm_proche": {"name": "Birre con termine di conservazione entro 30 giorni"},
+      "bieres_ddm_depassee": {"name": "Birre oltre il termine di conservazione"},
+      "spiritueux": {"name": "Distillati in stock"},
+      "spiritueux_ouverts": {"name": "Bottiglie di distillati aperte"},
+      "spiritueux_volume_servi_ml": {"name": "Volume totale di distillati serviti"},
       "references": {
         "name": "Vini"
       },
