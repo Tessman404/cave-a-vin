@@ -104,7 +104,14 @@ def _referentiel(app, req):
 
 @route("GET", "api/vins")
 def _vins(app, req):
-    return cave.lister_vins(app.db, req.query)
+    vins = cave.lister_vins(app.db, req.query)
+    for vin in vins:
+        ddm = vin.pop("date_limite_effective")
+        if vin["type_boisson"] == "biere":
+            # La collection affiche la première échéance ; la fiche garde la date éditable de la référence.
+            vin["date_limite_reference"] = vin["date_limite"]
+            vin["date_limite"] = ddm
+    return vins
 
 
 @route("POST", "api/vins")
@@ -122,7 +129,7 @@ def _creer_vin(app, req):
         _enregistrer_photos(app, vin["id"], original, rendu)
         app.brouillons.supprimer(ident)
         vin = cave.lire_vin(app.db, vin["id"])
-    if vin["garde_source"] != "manuel":
+    if vin["type_boisson"] == "vin" and vin["garde_source"] != "manuel":
         app.planificateur.estimer_en_arriere_plan(vin["id"])
     return vin, 201
 
@@ -406,7 +413,8 @@ def _garde(app, req):
         prix = None
     annee_achat = q.get("annee_achat") if (q.get("annee_achat") or "").isdigit() else None
     return cave.estimer_garde(q.get("couleur", "rouge"), q.get("millesime") or None, q.get("region", ""),
-                              q.get("appellation", ""), prix, annee_achat, ia.devise_code(app.reglages()))
+                              q.get("appellation", ""), prix, annee_achat, ia.devise_code(app.reglages()),
+                              type_boisson=q.get("type_boisson", "vin"))
 
 
 @route("GET", "api/candidats-cave")
@@ -417,6 +425,17 @@ def _candidats_cave(app, req):
 @route("GET", "api/bouteilles/non-rangees")
 def _non_rangees(app, req):
     return cave.bouteilles_sans_emplacement(app.db)
+
+
+@route("POST", r"api/bouteilles/(\d+)/ouvrir")
+def _ouvrir_bouteille(app, req, bouteille_id):
+    req.json()
+    return cave.ouvrir_bouteille(app.db, int(bouteille_id))
+
+
+@route("POST", r"api/bouteilles/(\d+)/servir")
+def _servir_bouteille(app, req, bouteille_id):
+    return cave.servir_bouteille(app.db, int(bouteille_id), req.json())
 
 
 @route("PUT", r"api/bouteilles/(\d+)")
@@ -456,7 +475,14 @@ def _mouvements(app, req):
         limite = int(req.query.get("limite", 200))
     except ValueError:
         raise ErreurAPI("Limite invalide")
-    return cave.lister_mouvements(app.db, limite, req.query.get("type"))
+    return cave.lister_mouvements(app.db, limite, req.query.get("type"), q=req.query.get("q"),
+                                  du=req.query.get("du"), au=req.query.get("au"))
+
+
+@route("GET", r"api/mouvements\.csv")
+def _mouvements_csv(app, req):
+    return Reponse(cave.exporter_mouvements_csv(_mouvements(app, req)), "text/csv; charset=utf-8",
+                   entetes={"Content-Disposition": 'attachment; filename="tessvine-historique.csv"'})
 
 
 @route("GET", "api/envies")
@@ -538,6 +564,18 @@ def _test_notification(app, req):
 @route("GET", "api/ha/climat")
 def _climat(app, req):
     return ha.climat(app.reglages())
+
+
+@route("GET", r"api/caves/(\d+)/climat")
+def _climat_cave(app, req, cave_id):
+    reglages = app.reglages()
+    capteurs = cave.capteurs_climat(app.db, int(cave_id), reglages)
+    return ha.climat({**reglages, **capteurs})
+
+
+@route("PUT", r"api/caves/(\d+)/capteurs")
+def _regler_capteurs(app, req, cave_id):
+    return cave.regler_capteurs(app.db, int(cave_id), req.json())
 
 
 @route("GET", "api/ha/capteurs")
