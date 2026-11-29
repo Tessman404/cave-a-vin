@@ -53,7 +53,7 @@ def _sante(app, req):
 
 
 _derniere_version = {"quand": 0.0, "valeur": None}
-DEPOT = "https://github.com/vico34/tessvine"
+DEPOT = "https://github.com/Tessman404/cave-a-vin"
 
 
 def _version_tuple(v):
@@ -68,7 +68,7 @@ def _version(app, req):
     if time.time() - _derniere_version["quand"] > 6 * 3600:
         _derniere_version["quand"] = time.time()
         try:
-            with urllib.request.urlopen("https://raw.githubusercontent.com/vico34/tessvine/main/cave_a_vin/config.yaml",
+            with urllib.request.urlopen("https://raw.githubusercontent.com/Tessman404/cave-a-vin/main/cave_a_vin/config.yaml",
                                         timeout=8) as rep:
                 m = re.search(r'^version:\s*"?([\d.]+)', rep.read().decode(errors="replace"), re.M)
                 _derniere_version["valeur"] = m.group(1) if m else None

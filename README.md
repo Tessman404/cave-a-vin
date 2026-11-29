@@ -1,7 +1,5 @@
 # Tessvine 🍷
 
-> **Édition vins et bières de vico34**, dérivée du [Tessvine original de Tessman404](https://github.com/Tessman404/cave-a-vin), sous licence MIT. Pour installer cette édition sous Home Assistant OS, ajoutez `https://github.com/vico34/tessvine` aux dépôts de la boutique des modules complémentaires et installez Tessvine depuis ce dépôt. La partie HACS seule ne fournit pas le panneau. Ne mélangez pas les deux éditions sur la même instance : elles partagent le même identifiant. Si Tessvine est déjà installé, faites une sauvegarde avant tout changement de dépôt.
-
 *[English version](https://github.com/Tessman404/cave-a-vin/blob/main/README.en.md)*
 
 **➡️ Nouveau ? Lisez la [notice rapide](https://github.com/Tessman404/cave-a-vin/blob/main/NOTICE.md) : installé et utilisé en 5 minutes.**
