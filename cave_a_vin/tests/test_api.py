@@ -418,6 +418,53 @@ class TestCave(BaseTest):
         self.appel("DELETE", f"api/envies/{e['id']}", attendu=200)
         self.assertEqual(self.appel("GET", "api/envies"), [])
 
+    def test_verso_du_vin(self):
+        # #31 : la contre-étiquette est gardée, consultable et remplaçable sans toucher à l'étiquette
+        vin = self.creer_vin()
+        self.assertFalse(vin["a_photo_verso"])
+        self.appel("GET", f"api/vins/{vin['id']}/photo?face=verso", attendu=404)
+        self.appel("PUT", f"api/vins/{vin['id']}/verso", {"image": "pas une image"}, attendu=400)
+        self.appel("PUT", f"api/vins/{vin['id']}/photo", {"image": PIXEL_PNG}, attendu=200)
+        self.appel("PUT", f"api/vins/{vin['id']}/verso", {"image": PIXEL_PNG}, attendu=200)
+        fiche = self.appel("GET", f"api/vins/{vin['id']}")
+        self.assertTrue(fiche["a_photo"] and fiche["a_photo_verso"])
+        self.assertNotIn("photo_verso", fiche)
+        self.appel("GET", f"api/vins/{vin['id']}/photo?face=verso", attendu=200)
+        # remplacer le verso efface l'ancien fichier
+        self.appel("PUT", f"api/vins/{vin['id']}/verso", {"image": PIXEL_PNG}, attendu=200)
+        self.assertEqual(len(list(Path(self.tmp.name).rglob("*verso*"))), 1)
+        # retirer l'étiquette garde le verso, et inversement
+        self.appel("DELETE", f"api/vins/{vin['id']}/photo", attendu=200)
+        self.assertTrue(self.appel("GET", f"api/vins/{vin['id']}")["a_photo_verso"])
+        self.appel("DELETE", f"api/vins/{vin['id']}/verso", attendu=200)
+        self.assertFalse(self.appel("GET", f"api/vins/{vin['id']}")["a_photo_verso"])
+        self.assertEqual([f for f in Path(self.tmp.name).rglob("*verso*")], [])
+
+    def test_verso_garde_a_la_creation(self):
+        brouillon = self.appel("POST", "api/brouillons", {"image": PIXEL_PNG}, attendu=201)["id"]
+        vin = self.creer_vin(photo={"brouillon": brouillon, "verso": PIXEL_PNG})
+        self.assertTrue(vin["a_photo"] and vin["a_photo_verso"])
+        self.appel("DELETE", f"api/vins/{vin['id']}", attendu=200)
+        self.assertEqual([f for f in Path(self.tmp.name).rglob("vin-*")], [])
+
+    def test_envie_avec_photos(self):
+        brouillon = self.appel("POST", "api/brouillons", {"image": PIXEL_PNG}, attendu=201)["id"]
+        e = self.appel("POST", "api/envies", {"nom": "Vin du resto", "brouillon": brouillon, "verso": PIXEL_PNG}, attendu=201)
+        self.assertTrue(e["a_photo"] and e["a_photo_verso"])
+        self.assertNotIn("photo", e)
+        self.appel("GET", f"api/envies/{e['id']}/photo", attendu=200)
+        self.appel("GET", f"api/envies/{e['id']}/photo?face=verso", attendu=200)
+        # brouillon consommé : il ne peut plus servir
+        self.appel("POST", "api/envies", {"nom": "Autre", "brouillon": brouillon}, attendu=400)
+        self.appel("POST", "api/envies", {"nom": "Autre", "verso": "pas une image"}, attendu=400)
+        self.assertEqual(len(self.appel("GET", "api/envies")), 1)
+        # une envie sans photo reste possible
+        sans = self.appel("POST", "api/envies", {"nom": "Sans photo"}, attendu=201)
+        self.assertFalse(sans["a_photo"])
+        self.appel("GET", f"api/envies/{sans['id']}/photo", attendu=404)
+        self.appel("DELETE", f"api/envies/{e['id']}", attendu=200)
+        self.assertEqual([f for f in Path(self.tmp.name).rglob("envie-*")], [])
+
     def test_import_export(self):
         self.creer_vin(nom="Vin ; avec point-virgule", quantite=3)
         csv_texte = self.appel("GET", "api/export.csv", attendu=200).decode("utf-8-sig")

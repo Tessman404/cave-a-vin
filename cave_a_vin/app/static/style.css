@@ -510,7 +510,7 @@ input[type=file] { padding: 9px; font-size: .88rem; }
   filter: drop-shadow(0 18px 22px rgba(0, 0, 0, .5));
   -webkit-box-reflect: below 2px linear-gradient(transparent 76%, rgba(255, 255, 255, .16));
 }
-.fiche .photo + .actions { margin-top: 12px; justify-content: center; }
+.fiche .photo ~ .actions { margin-top: 12px; justify-content: center; }
 .fiche-tete { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
 .fiche-tete h1 { margin: 0 0 6px; font-size: 2.85rem; }
 .fiche-tete .sous-titre { font: italic 500 1.2rem/1.3 var(--serif); color: var(--texte-2); }
@@ -1027,6 +1027,34 @@ dialog .actions { justify-content: flex-end; margin-top: 22px; }
 
 /* envies */
 .envies .liste li .grandit.fait { text-decoration: line-through; opacity: .55; }
+.envie-photos { margin-bottom: 12px; }
+.envie-photos > p { margin: 0 0 8px; }
+.envie-photos .paire-vignettes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 200px; }
+.envie-photos figure { margin: 0; text-align: center; }
+.envie-photos figcaption { font-size: .85em; margin-top: 2px; }
+.envie-photos .emplacement { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 3/4; border: 2px dashed var(--bord-fort); border-radius: 10px; overflow: hidden; cursor: pointer; box-sizing: border-box; }
+.envie-photos .emplacement:has(img) { border-style: solid; }
+.envie-photos .emplacement img { width: 100%; height: 100%; object-fit: cover; }
+.envie-photos .emplacement .vide { display: flex; flex-direction: column; align-items: center; gap: 4px; opacity: .7; padding: 6px; font-size: .85em; }
+.envie-photos .actions { margin-top: 8px; }
+.envie-photos #envie-etat:empty { display: none; }
+.envies .liste li { flex-wrap: nowrap; }
+.envies .liste li .grandit { min-width: 0; }
+.vignette-envie { flex: none; width: 42px; height: 56px; padding: 0; border: 1px solid var(--bord); border-radius: 6px; overflow: hidden; background: var(--surface-2); cursor: pointer; }
+.vignette-envie img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.photo-envie { width: min(340px, 100%); margin: 8px auto 0; }
+.photo-envie img { object-fit: contain; background: var(--surface-2); }
+
+/* fiche : contre-étiquette, au dos de la photo */
+.photo .face-verso { display: none; position: absolute; inset: 0; cursor: zoom-in; z-index: 1; }
+.photo.cote-verso .face-verso { display: block; }
+.photo.cote-verso > :not(.face-verso):not(.retourner) { visibility: hidden; }
+.photo.pivote { animation: pivoter .35s ease; }
+@keyframes pivoter { 0% { transform: perspective(900px) rotateY(0); } 50% { transform: perspective(900px) rotateY(90deg); } 100% { transform: perspective(900px) rotateY(0); } }
+@media (prefers-reduced-motion: reduce) { .photo.pivote { animation: none; } }
+.retourner { position: absolute; top: 10px; right: 10px; z-index: 2; width: 36px; height: 36px; border-radius: 50%; border: 0; display: grid; place-items: center;
+  background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; backdrop-filter: blur(4px); }
+.retourner .ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- bouteilles dessinées (bouteilles.js) : textes de l'étiquette ---------- */
 .bouteille-debout { display: block; }

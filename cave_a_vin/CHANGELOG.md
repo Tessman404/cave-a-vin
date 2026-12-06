@@ -1,5 +1,14 @@
 # Journal des modifications
 
+## 1.29.0
+
+- **Contre-étiquette gardée (#31)** : la photo du verso prise à l'ajout est conservée dans la fiche du vin. Elle se
+  consulte avec le petit bouton « retourner » en haut à droite de la photo, et peut être ajoutée, changée ou retirée
+  sans toucher à l'étiquette.
+- **Envies avec photos (#35)** : une envie peut s'ajouter en photographiant l'étiquette et le verso ; l'IA remplit le nom
+  et les détails (prix estimé compris). Pratique pour garder la trace d'une bouteille bue au restaurant. Les photos
+  se retrouvent en touchant la vignette de l'envie.
+
 ## 1.28.1
 
 - **Ajout de l'intégration** : correction du message « Translation error: INVALID_TAG » qui cachait l'explication

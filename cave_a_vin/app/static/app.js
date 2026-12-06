@@ -50,6 +50,7 @@ async function api(methode, chemin, corps, brut) {
 
 const avecCle = (url) => { const c = cleAPI.lire(); return c ? url + (url.includes("?") ? "&" : "?") + "cle=" + encodeURIComponent(c) : url; };
 const urlPhoto = (vin) => avecCle(`api/vins/${vin.id}/photo?v=${encodeURIComponent(vin.updated_at || "")}`);
+const urlVerso = (vin) => avecCle(`api/vins/${vin.id}/photo?face=verso&v=${encodeURIComponent(vin.updated_at || "")}`);
 
 /* ------------------------------------------------------------------ petits composants */
 
@@ -827,13 +828,20 @@ async function pageVin(main, id) {
     ${lienRetour("#/vins", "Mes vins")}
     <div class="fiche">
       <div>
-        <div class="photo${v.a_photo ? "" : " scene"}">${v.a_photo ? `<img src="${urlPhoto(v)}" alt="Étiquette de ${esc(v.nom)}" id="photo-vin" title="Agrandir">` : bouteilleSVG(v, "grand")}</div>
-        <div class="actions">
+        <div class="photo${v.a_photo ? "" : " scene"}" id="cadre-photo">${v.a_photo ? `<img src="${urlPhoto(v)}" alt="Étiquette de ${esc(v.nom)}" id="photo-vin" title="Agrandir">` : bouteilleSVG(v, "grand")}
+          ${v.a_photo_verso ? `<img src="${urlVerso(v)}" alt="Contre-étiquette de ${esc(v.nom)}" class="face-verso" id="photo-verso-vin" title="Agrandir" loading="lazy">
+            <button type="button" class="retourner" id="retourner" aria-label="Retourner la bouteille" title="Voir le verso">${ic("retourner")}</button>` : ""}</div>
+        <div class="actions" id="actions-etiquette">
           <label class="bouton petit">${ic("camera")} ${v.a_photo ? "Changer la photo" : "Photo de l'étiquette"}
             <input type="file" accept="image/*" capture="environment" hidden id="photo"></label>
           ${v.a_photo && CAPACITES.detourage ? `<button class="bouton petit" id="changer-fond">${ic("palette")} Fond</button>` : ""}
           ${v.a_photo ? `<button class="bouton petit discret" id="suppr-photo">Retirer</button>` : ""}
+          ${v.a_photo_verso ? "" : `<label class="bouton petit discret">${ic("camera")} Photo du verso
+            <input type="file" accept="image/*" capture="environment" hidden data-verso></label>`}
         </div>
+        ${v.a_photo_verso ? `<div class="actions" id="actions-verso" hidden>
+          <label class="bouton petit">${ic("camera")} Changer le verso<input type="file" accept="image/*" capture="environment" hidden data-verso></label>
+          <button class="bouton petit discret" id="suppr-verso">Retirer le verso</button></div>` : ""}
       </div>
       <div class="grille">
         <div class="carte">
@@ -933,6 +941,31 @@ async function pageVin(main, id) {
   }, avecCle(`api/vins/${v.id}/photo?original=1&v=${encodeURIComponent(v.updated_at)}`));
   const suppr = $("#suppr-photo", main);
   if (suppr) suppr.onclick = async () => { await api("DELETE", `vins/${v.id}/photo`); recharger(); };
+  // contre-étiquette : cachée derrière le bouton « retourner », remplaçable indépendamment de l'étiquette
+  $$("[data-verso]", main).forEach((input) => (input.onchange = async (e) => {
+    const fichier = e.target.files[0];
+    if (!fichier) return;
+    try {
+      await api("PUT", `vins/${v.id}/verso`, { image: await redimensionner(fichier, 1600) });
+      toast("Verso enregistré");
+      recharger();
+    } catch (err) { toast(err.message, true); }
+  }));
+  const retourner = $("#retourner", main);
+  if (retourner) retourner.onclick = () => {
+    const cadre = $("#cadre-photo", main);
+    const verso = cadre.classList.toggle("cote-verso");
+    cadre.classList.remove("pivote");
+    void cadre.offsetWidth;  // relance l'animation
+    cadre.classList.add("pivote");
+    retourner.title = verso ? "Voir l'étiquette" : "Voir le verso";
+    $("#actions-etiquette", main).hidden = verso;
+    $("#actions-verso", main).hidden = !verso;
+  };
+  const voirVerso = $("#photo-verso-vin", main);
+  if (voirVerso) voirVerso.onclick = () => plein_ecran(urlVerso(v), null, "Contre-étiquette");
+  const supprVerso = $("#suppr-verso", main);
+  if (supprVerso) supprVerso.onclick = async () => { await api("DELETE", `vins/${v.id}/verso`); recharger(); };
 }
 
 function redimensionner(fichier, max = 1200) {
@@ -1052,7 +1085,7 @@ async function pageFormulaire(main, id) {
     const data = Object.fromEntries(new FormData(form));
     data.favori = !!data.favori;
     if (choixForm) data.emplacements = choixForm.valeur();
-    if (brouillon) data.photo = { brouillon: brouillon.brouillon, fond: brouillon.fond || "", cadrage: brouillon.cadrage || "" };
+    if (brouillon) data.photo = { brouillon: brouillon.brouillon, fond: brouillon.fond || "", cadrage: brouillon.cadrage || "", verso: brouillon.verso || "" };
     try {
       const vin = id ? await api("PUT", `vins/${id}`, data) : await api("POST", "vins", data);
       ajout = null;
@@ -1556,6 +1589,7 @@ async function pageAjouter(main) {
       try {
         [verso, codeVerso] = await Promise.all([redimensionner(fichierVerso, 1600), decoderImage(fichierVerso).catch(() => null)]);
         etape("e-verso", codeVerso ? `✓ Verso reçu, code-barres ${codeVerso}` : "✓ Verso reçu");
+        ajout.verso = verso;  // gardé dans la fiche avec la photo de l'étiquette
       } catch {
         verso = null;
         codeVerso = null;
@@ -2767,25 +2801,122 @@ async function pageCeSoir(main) {
 }
 
 async function pageEnvies(main) {
-  const envies = await api("GET", "envies");
+  const [envies, capacites] = await Promise.all([api("GET", "envies"), api("GET", "capacites").catch(() => null)]);
+  if (capacites) CAPACITES = capacites;
+  const iaPossible = !!CAPACITES?.ia?.possible;
+  const urlEnvie = (e, verso) => avecCle(`api/envies/${e.id}/photo?${verso ? "face=verso&" : ""}t=${encodeURIComponent(e.created_at)}`);
   main.innerHTML = `${enTete("À acheter, à goûter", "Envies")}
     <div class="carte envies">
+      <div class="envie-photos">
+        <p class="muted petit-texte">Photographiez la bouteille (étiquette, puis verso si vous voulez)${iaPossible ? " : l'IA remplit le nom et les détails" : ""}. Vous pouvez aussi taper simplement le nom.</p>
+        <div class="paire-vignettes">
+          ${["Étiquette", "Verso"].map((nom, i) => `<figure><label class="emplacement" data-place="${i}"><span class="vide">${ic("camera")}<span>${nom}</span></span>
+            <input type="file" accept="image/*" hidden data-i="${i}"></label><figcaption>${nom}${i ? " (facultatif)" : ""}</figcaption></figure>`).join("")}
+        </div>
+        <div class="actions" id="envie-ia" hidden>
+          ${iaPossible ? `<button type="button" class="bouton" id="envie-lire">${ic("camera")} Remplir avec l'IA</button>` : ""}
+          <button type="button" class="bouton discret" id="envie-effacer">Retirer les photos</button></div>
+        <p class="muted petit-texte" id="envie-etat" aria-live="polite"></p>
+      </div>
       <form class="filtres" id="ajout" style="margin-bottom:8px">
         <input name="nom" placeholder="Vin à acheter ou à goûter…" required style="flex:2 1 200px" aria-label="Nom">
         <input name="details" placeholder="Détails (millésime, caviste, prix…)" style="flex:3 1 200px" aria-label="Détails">
         <button class="bouton primaire" type="submit">Ajouter</button></form>
       ${envies.length ? `<ul class="liste">${envies.map((e) => `<li>
         <input type="checkbox" data-id="${e.id}" ${e.fait ? "checked" : ""} aria-label="Fait">
+        ${e.a_photo || e.a_photo_verso ? `<button type="button" class="vignette-envie" data-photos="${e.id}" title="Voir les photos">
+          <img src="${urlEnvie(e, !e.a_photo)}" alt="Photo de ${esc(e.nom)}"></button>` : ""}
         <div class="grandit${e.fait ? " fait" : ""}"><span class="titre">${esc(e.nom)}</span>
         ${e.details ? `<div class="muted petit-texte">${esc(e.details)}</div>` : ""}</div>
         <button class="bouton petit discret" data-suppr="${e.id}" aria-label="Supprimer">${ic("fermer")}</button></li>`).join("")}</ul>`
         : `<p class="muted">Votre liste est vide. Elle est aussi disponible dans Home Assistant (liste de tâches « Cave à vin – Envies »).</p>`}
     </div>`;
-  $("#ajout", main).onsubmit = async (e) => {
-    e.preventDefault();
-    await api("POST", "envies", Object.fromEntries(new FormData(e.target)));
-    route();
+
+  // photos de l'envie en cours : l'étiquette part tout de suite au serveur (brouillon), le verso reste ici jusqu'à l'ajout
+  const photos = { brouillon: null, verso: null, envoi: null };
+  const etat = (texte) => { $("#envie-etat", main).textContent = texte; };
+  const form = $("#ajout", main);
+  const montrerPhoto = (i, url) => {
+    const place = $(`[data-place="${i}"]`, main);
+    $(".vide, img", place)?.remove();
+    place.insertAdjacentHTML("afterbegin", url ? `<img src="${url}" alt="">` : `<span class="vide">${ic("camera")}<span>${i ? "Verso" : "Étiquette"}</span></span>`);
+    $("#envie-ia", main).hidden = !(photos.envoi || photos.verso);
   };
+  const effacerPhotos = () => {
+    photos.brouillon = photos.verso = photos.envoi = null;
+    montrerPhoto(0, null);
+    montrerPhoto(1, null);
+    $$("input[type=file]", main).forEach((x) => (x.value = ""));
+    etat("");
+  };
+  $$(".envie-photos input[type=file]", main).forEach((input) => (input.onchange = async () => {
+    const fichier = input.files[0];
+    if (!fichier) return;
+    let image;
+    try { image = await redimensionner(fichier, 1600); } catch (err) { toast(err.message, true); return; }
+    montrerPhoto(Number(input.dataset.i), image);
+    if (input.dataset.i === "1") { photos.verso = image; return; }
+    etat("Envoi de la photo…");
+    photos.brouillon = null;
+    photos.envoi = api("POST", "brouillons", { image })
+      .then((r) => { photos.brouillon = r.id; etat(iaPossible ? "Photo prête. Ajoutez le verso si vous voulez, puis « Remplir avec l'IA »." : "Photo prête."); return r.id; })
+      .catch((err) => { etat("✕ " + err.message); return null; });
+  }));
+  $("#envie-effacer", main).onclick = effacerPhotos;
+  const lire = $("#envie-lire", main);
+  if (lire) lire.onclick = async () => {
+    if (!photos.envoi) { toast("Choisissez d'abord la photo de l'étiquette", true); return; }
+    lire.disabled = true;
+    etat("Lecture de l'étiquette par l'IA…");
+    try {
+      const ident = await photos.envoi;
+      if (!ident) throw new Error("la photo de l'étiquette n'a pas pu être envoyée");
+      const { champs } = await api("POST", `brouillons/${ident}/lire`, photos.verso ? { verso: photos.verso } : {});
+      const nom = [champs.nom, champs.millesime].filter(Boolean).join(" ");
+      const details = [champs.domaine, champs.appellation, champs.region, champs.valeur ? `≈ ${euros(champs.valeur)}` : ""]
+        .filter((x, i, t) => x && t.indexOf(x) === i).join(" · ");
+      if (nom) form.nom.value = nom;
+      if (details) form.details.value = details;
+      etat(nom ? "✓ Étiquette lue : vérifiez puis « Ajouter »." : "✕ L'IA n'a rien pu lire : tapez le nom.");
+    } catch (err) {
+      etat("✕ Lecture impossible : " + err.message);
+    } finally { lire.disabled = false; }
+  };
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.target));
+    const bouton = $("button[type=submit]", form);
+    bouton.disabled = true;
+    try {
+      const ident = photos.envoi && await photos.envoi;
+      if (ident) data.brouillon = ident;
+      if (photos.verso) data.verso = photos.verso;
+      await api("POST", "envies", data);
+      route();
+    } catch (err) {
+      toast(err.message, true);
+      bouton.disabled = false;
+    }
+  };
+  $$("[data-photos]", main).forEach((b) => (b.onclick = () => {
+    const e = envies.find((x) => String(x.id) === b.dataset.photos);
+    // même principe que la fiche d'un vin : l'étiquette, et le verso derrière le bouton « retourner »
+    const deux = e.a_photo && e.a_photo_verso;
+    const d = dialogue(`<span class="surtitre">Envie</span><h2>${esc(e.nom)}</h2>
+      <div class="photo photo-envie" id="cadre-envie"><img src="${urlEnvie(e, !e.a_photo)}" alt="${e.a_photo ? "Étiquette" : "Verso"}">
+        ${deux ? `<img src="${urlEnvie(e, true)}" alt="Verso" class="face-verso">
+          <button type="button" class="retourner" id="retourner-envie" aria-label="Retourner la bouteille" title="Voir le verso">${ic("retourner")}</button>` : ""}</div>`);
+    const r = $("#retourner-envie", d);
+    if (r) r.onclick = () => {
+      const cadre = $("#cadre-envie", d);
+      const verso = cadre.classList.toggle("cote-verso");
+      cadre.classList.remove("pivote");
+      void cadre.offsetWidth;
+      cadre.classList.add("pivote");
+      r.title = verso ? "Voir l'étiquette" : "Voir le verso";
+    };
+  }));
   $$("[data-id]", main).forEach((c) => (c.onchange = async () => { await api("PUT", `envies/${c.dataset.id}`, { fait: c.checked }); route(); }));
   $$("[data-suppr]", main).forEach((b) => (b.onclick = async () => { await api("DELETE", `envies/${b.dataset.suppr}`); route(); }));
 }

@@ -118,10 +118,16 @@ class Database:
                                 ("garde_ia_note", "TEXT NOT NULL DEFAULT ''"),
                                 ("note_perso", "TEXT NOT NULL DEFAULT ''"),  # rappel personnel (1.7.1)
                                 ("note_date", "TEXT NOT NULL DEFAULT ''"),  # date de l'occasion (1.12)
-                                ("note_rappel", "TEXT NOT NULL DEFAULT ''")):  # date pour laquelle on a déjà prévenu
+                                ("note_rappel", "TEXT NOT NULL DEFAULT ''"),  # date pour laquelle on a déjà prévenu
+                                ("photo_verso", "TEXT")):  # photo de la contre-étiquette (1.29)
             if nom not in colonnes:
                 self.conn.execute(f"ALTER TABLE vins ADD COLUMN {nom} {definition}")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_vins_code_barre ON vins(code_barre)")
+        # 1.29 : photos de l'étiquette et du verso d'une envie
+        colonnes_envies = {r[1] for r in self.conn.execute("PRAGMA table_info(envies)")}
+        for nom in ("photo", "photo_verso"):
+            if nom not in colonnes_envies:
+                self.conn.execute(f"ALTER TABLE envies ADD COLUMN {nom} TEXT")
         # 1.12 : de quoi annuler une sortie (bouteilles retirées et note effacée), avec l'heure de la sortie
         colonnes_mvt = {r[1] for r in self.conn.execute("PRAGMA table_info(mouvements)")}
         for nom, definition in (("annulation", "TEXT"), ("cree_le", "TEXT")):

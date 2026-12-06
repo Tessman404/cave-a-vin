@@ -279,6 +279,7 @@ def _enrichir(vin, annee=None):
     vin["favori"] = bool(vin["favori"])
     vin["a_photo"] = bool(vin.pop("photo", None))
     vin["a_photo_originale"] = bool(vin.pop("photo_originale", None))
+    vin["a_photo_verso"] = bool(vin.pop("photo_verso", None))
     return vin
 
 
@@ -414,7 +415,7 @@ def modifier_vin(db, vin_id, data):
 
 def supprimer_vin(db, vin_id):
     """Supprime le vin et renvoie les noms de ses fichiers photo, à effacer."""
-    vin = db.one("SELECT photo, photo_originale FROM vins WHERE id = ?", (vin_id,))
+    vin = db.one("SELECT photo, photo_originale, photo_verso FROM vins WHERE id = ?", (vin_id,))
     if not vin:
         raise ErreurAPI("Vin introuvable", 404)
     with db.transaction() as conn:
@@ -1057,9 +1058,17 @@ def supprimer_cave(db, cave_id):
 
 # --------------------------------------------------------------------------- envies (liste d'achats)
 
+def _envie_publique(e):
+    """Envie telle que l'interface la voit : les noms de fichiers des photos restent sur le serveur."""
+    e = dict(e)
+    e["fait"] = bool(e["fait"])
+    e["a_photo"] = bool(e.pop("photo", None))
+    e["a_photo_verso"] = bool(e.pop("photo_verso", None))
+    return e
+
+
 def lister_envies(db):
-    return [dict(e, fait=bool(e["fait"])) for e in
-            db.all("SELECT * FROM envies ORDER BY fait, created_at DESC, id DESC")]
+    return [_envie_publique(e) for e in db.all("SELECT * FROM envies ORDER BY fait, created_at DESC, id DESC")]
 
 
 def creer_envie(db, data):
@@ -1076,7 +1085,17 @@ def _lire_envie(db, envie_id):
     e = db.one("SELECT * FROM envies WHERE id = ?", (envie_id,))
     if not e:
         raise ErreurAPI("Envie introuvable", 404)
-    e["fait"] = bool(e["fait"])
+    return _envie_publique(e)
+
+
+lire_envie = _lire_envie
+
+
+def photos_envie(db, envie_id):
+    """Noms des fichiers photo d'une envie : {"photo": …, "photo_verso": …}."""
+    e = db.one("SELECT photo, photo_verso FROM envies WHERE id = ?", (envie_id,))
+    if not e:
+        raise ErreurAPI("Envie introuvable", 404)
     return e
 
 
@@ -1093,9 +1112,11 @@ def modifier_envie(db, envie_id, data):
 
 
 def supprimer_envie(db, envie_id):
-    _lire_envie(db, envie_id)
+    """Supprime l'envie et renvoie les noms de ses fichiers photo, à effacer."""
+    photos = photos_envie(db, envie_id)
     with db.transaction() as conn:
         conn.execute("DELETE FROM envies WHERE id = ?", (envie_id,))
+    return [n for n in photos.values() if n]
 
 
 # --------------------------------------------------------------------------- accords & suggestions

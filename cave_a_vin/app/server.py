@@ -122,6 +122,9 @@ def _creer_vin(app, req):
         _enregistrer_photos(app, vin["id"], original, rendu)
         app.brouillons.supprimer(ident)
         vin = cave.lire_vin(app.db, vin["id"])
+    if photo_demandee.get("verso"):
+        _enregistrer_verso(app, vin["id"], _decoder_image(photo_demandee["verso"]))
+        vin = cave.lire_vin(app.db, vin["id"])
     if vin["garde_source"] != "manuel":
         app.planificateur.estimer_en_arriere_plan(vin["id"])
     return vin, 201
@@ -206,9 +209,37 @@ def _enregistrer_photos(app, vin_id, original, rendu=None):
         _effacer_photo(app, nom)
 
 
+def _ecrire_jpeg(app, prefixe, contenu):
+    """Enregistre une photo (recompressée en JPEG si possible) dans le dossier des photos et renvoie son nom."""
+    if photo.pil_disponible():
+        contenu = photo.jpeg(photo.ouvrir(contenu), 90)
+    nom = f"{prefixe}-{os.urandom(4).hex()}.jpg"
+    (app.photos / nom).write_bytes(contenu)
+    return nom
+
+
+def _enregistrer_verso(app, vin_id, contenu):
+    """Garde la photo de la contre-étiquette d'un vin (remplace la précédente)."""
+    ancien = app.db.one("SELECT photo_verso FROM vins WHERE id = ?", (vin_id,))
+    nom = _ecrire_jpeg(app, f"vin-{vin_id}-verso", contenu)
+    with app.db.transaction() as conn:
+        conn.execute("UPDATE vins SET photo_verso = ?, updated_at = ? WHERE id = ?", (nom, maintenant(), vin_id))
+    if ancien:
+        _effacer_photo(app, ancien["photo_verso"])
+
+
+def _reponse_photo(app, nom):
+    chemin = _fichier_photo(app, nom)
+    if not chemin or not chemin.exists():
+        raise ErreurAPI("Pas de photo", 404)
+    return Reponse(chemin.read_bytes(), "image/jpeg", entetes={"Cache-Control": "no-cache"})
+
+
 @route("GET", r"api/vins/(\d+)/photo")
 def _photo(app, req, vin_id):
-    vin = app.db.one("SELECT photo, photo_originale FROM vins WHERE id = ?", (int(vin_id),))
+    vin = app.db.one("SELECT photo, photo_originale, photo_verso FROM vins WHERE id = ?", (int(vin_id),))
+    if req.query.get("face") == "verso":
+        return _reponse_photo(app, vin and vin["photo_verso"])
     champ = "photo_originale" if req.query.get("original") == "1" else "photo"
     chemin = _fichier_photo(app, vin[champ]) if vin else None
     if not chemin or not chemin.exists():
@@ -279,6 +310,24 @@ def _supprimer_photo(app, req, vin_id):
             _effacer_photo(app, nom)
         with app.db.transaction() as conn:
             conn.execute("UPDATE vins SET photo = NULL, photo_originale = NULL WHERE id = ?", (int(vin_id),))
+    return {"ok": True}
+
+
+@route("PUT", r"api/vins/(\d+)/verso")
+def _envoyer_verso(app, req, vin_id):
+    vin_id = int(vin_id)
+    cave.lire_vin(app.db, vin_id, details=False)
+    _enregistrer_verso(app, vin_id, _decoder_image(req.json().get("image")))
+    return {"ok": True}
+
+
+@route("DELETE", r"api/vins/(\d+)/verso")
+def _supprimer_verso(app, req, vin_id):
+    vin = app.db.one("SELECT photo_verso FROM vins WHERE id = ?", (int(vin_id),))
+    if vin and vin["photo_verso"]:
+        _effacer_photo(app, vin["photo_verso"])
+        with app.db.transaction() as conn:
+            conn.execute("UPDATE vins SET photo_verso = NULL, updated_at = ? WHERE id = ?", (maintenant(), int(vin_id)))
     return {"ok": True}
 
 
@@ -466,7 +515,36 @@ def _envies(app, req):
 
 @route("POST", "api/envies")
 def _creer_envie(app, req):
-    return cave.creer_envie(app.db, req.json()), 201
+    """Crée une envie ; avec les photos de l'ajout (brouillon de l'étiquette, verso en image), elles sont gardées."""
+    data = req.json()
+    # les images sont lues avant la création, pour ne pas laisser une envie à moitié créée si elles sont invalides
+    etiquette = verso = None
+    if data.get("brouillon"):
+        ident = str(data["brouillon"])
+        if not app.brouillons.existe(ident):
+            raise ErreurAPI("Photo expirée : reprenez la photo de l'étiquette")
+        etiquette = app.brouillons.original(ident).read_bytes()
+    if data.get("verso"):
+        verso = _decoder_image(data["verso"])
+    envie = cave.creer_envie(app.db, data)
+    noms = {}
+    if etiquette:
+        noms["photo"] = _ecrire_jpeg(app, f"envie-{envie['id']}", etiquette)
+        app.brouillons.supprimer(str(data["brouillon"]))
+    if verso:
+        noms["photo_verso"] = _ecrire_jpeg(app, f"envie-{envie['id']}-verso", verso)
+    if noms:
+        with app.db.transaction() as conn:
+            conn.execute(f"UPDATE envies SET {', '.join(k + ' = ?' for k in noms)} WHERE id = ?",
+                         [*noms.values(), envie["id"]])
+        envie = cave.lire_envie(app.db, envie["id"])
+    return envie, 201
+
+
+@route("GET", r"api/envies/(\d+)/photo")
+def _photo_envie(app, req, envie_id):
+    photos = cave.photos_envie(app.db, int(envie_id))
+    return _reponse_photo(app, photos["photo_verso" if req.query.get("face") == "verso" else "photo"])
 
 
 @route("PUT", r"api/envies/(\d+)")
@@ -476,7 +554,8 @@ def _modifier_envie(app, req, envie_id):
 
 @route("DELETE", r"api/envies/(\d+)")
 def _supprimer_envie(app, req, envie_id):
-    cave.supprimer_envie(app.db, int(envie_id))
+    for nom in cave.supprimer_envie(app.db, int(envie_id)):
+        _effacer_photo(app, nom)
     return {"ok": True}
 
 
