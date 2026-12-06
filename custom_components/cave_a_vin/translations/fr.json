@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Ajouter votre cave à vin",
-        "description": "Adresse de l'application Tessvine. Avec le module complémentaire, utilisez http://<nom d'hôte du module>:8099 (onglet Info du module).",
+        "description": "Adresse de l'application Tessvine. Avec le module complémentaire, utilisez http://NOM_DHOTE_DU_MODULE:8099 (onglet Info du module).",
         "data": {
           "url": "Adresse",
           "api_key": "Clé d'API (si définie)"
