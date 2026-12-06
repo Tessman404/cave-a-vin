@@ -460,7 +460,13 @@ def _garde(app, req):
 
 @route("GET", "api/candidats-cave")
 def _candidats_cave(app, req):
-    return cave.candidats_cave(app.db)
+    # ?casier=ID : seulement les vins prévus pour ce casier (#26)
+    casier = req.query.get("casier")
+    couleurs = ""
+    if casier:
+        ligne = app.db.one("SELECT couleurs FROM caves WHERE id = ?", (int(casier) if casier.isdigit() else 0,))
+        couleurs = ligne["couleurs"] if ligne else ""
+    return cave.candidats_cave(app.db, couleurs=couleurs)
 
 
 @route("GET", "api/bouteilles/non-rangees")

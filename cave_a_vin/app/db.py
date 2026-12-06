@@ -144,7 +144,9 @@ class Database:
                                 # filtre à charbon d'une cave électrique (1.15) : durée de vie, dernier remplacement,
                                 # échéance pour laquelle on a déjà prévenu
                                 ("filtre_mois", "INTEGER NOT NULL DEFAULT 0"), ("filtre_date", "TEXT NOT NULL DEFAULT ''"),
-                                ("filtre_rappel", "TEXT NOT NULL DEFAULT ''")):
+                                ("filtre_rappel", "TEXT NOT NULL DEFAULT ''"),
+                                # couleurs de vin prévues pour ce casier, séparées par des virgules ; vide = toutes (1.30)
+                                ("couleurs", "TEXT NOT NULL DEFAULT ''")):
             if nom not in colonnes_caves:
                 self.conn.execute(f"ALTER TABLE caves ADD COLUMN {nom} {definition}")
         # 1.7.1 : le nom d'une étagère devient facultatif ; on efface les noms donnés automatiquement (« Étagère 2 »)

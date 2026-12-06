@@ -166,7 +166,7 @@ const I18N = (() => {
     "Couleur": "Colour", "Garde": "Drinking window", "Stock": "Stock", "Tri": "Sort", "Tout afficher": "Show all",
     "⚠ À boire vite ou dépassés": "⚠ Drink soon or past", "✓ Prêts à boire": "✓ Ready to drink", "filtre actif": "filter on",
     "Aucun résultat": "No results", "Aucun vin ne correspond à ces critères.": "No wine matches these filters.",
-    "bouteille": "bottle", "bouteilles": "bottles", "Localiser dans la cave": "Locate in the cellar", "Fenêtre de dégustation": "Drinking window",
+    "bouteille": "bottle", "bouteilles": "bottles", "Localiser dans la cave": "Locate in the cellar", "Localiser": "Locate", "Fenêtre de dégustation": "Drinking window",
     "Favori": "Favourite", "♥ Favori": "♥ Favourite",
     // fiche
     "Mes vins ": "My wines", "Photo de l'étiquette": "Label photo", "Changer la photo": "Change photo", "Fond": "Background", "Retirer": "Remove",
@@ -470,6 +470,10 @@ const I18N = (() => {
     "Voir les photos": "See the photos",
     "Envie": "Wish",
     "Photo expirée : reprenez la photo de l'étiquette": "Photo expired: take the label photo again",
+    // 1.30 : couleurs prévues par casier
+    "Vins prévus pour ce casier": "Wines meant for this rack",
+    "Un frigo réglé pour les blancs ? Décochez les rouges : Tessvine ne proposera plus d'y ranger un rouge. Vous pourrez toujours le faire vous-même.": "A fridge set for white wines? Untick reds: Tessvine will no longer suggest putting a red there. You can still do it yourself.",
+    "⚠ Pas prévu pour ce casier": "⚠ Not meant for this rack",
   };
 
   /* ---------------------------------------------------------------- motifs (phrases avec nombres ou noms) */
@@ -654,7 +658,7 @@ const I18N = (() => {
     "Aucun vin dans sa fenêtre de dégustation.":"Nessun vino nel suo periodo di degustazione.",
     "Voir les statistiques de la cave":"Vedi le statistiche della cantina",
     "Garde non renseignée":"Periodo di consumo non indicato", "⚠ À boire vite ou dépassés":"⚠ Da bere presto o fuori periodo", "✓ Prêts à boire":"✓ Pronti da bere",
-    "filtre actif":"filtro attivo", "Localiser dans la cave":"Trova nella cantina", "Fenêtre de dégustation":"Periodo di degustazione",
+    "filtre actif":"filtro attivo", "Localiser dans la cave":"Trova nella cantina", "Localiser":"Trova", "Fenêtre de dégustation":"Periodo di degustazione",
     "Garde par l'IA":"Periodo stimato dall'IA", "Ajouter aux favoris":"Aggiungi ai preferiti", "Plus aucune bouteille en cave.":"Nessuna bottiglia rimasta in cantina.",
     "Garde saisie à la main : l'IA ne la modifie pas.":"Periodo inserito a mano: l'IA non lo modifica.", "L'IA réfléchit…":"L'IA sta pensando…",
     "Photo d'origine":"Foto originale", "Photo mise en scène":"Foto ambientata",
@@ -861,6 +865,10 @@ const I18N = (() => {
     "Voir les photos": "Vedi le foto",
     "Envie": "Desiderio",
     "Photo expirée : reprenez la photo de l'étiquette": "Foto scaduta: rifai la foto dell'etichetta",
+    // 1.30 : couleurs prévues par casier
+    "Vins prévus pour ce casier": "Vini previsti per questo scaffale",
+    "Un frigo réglé pour les blancs ? Décochez les rouges : Tessvine ne proposera plus d'y ranger un rouge. Vous pourrez toujours le faire vous-même.": "Un frigo impostato per i bianchi? Togli la spunta ai rossi: Tessvine non proporrà più di sistemarci un rosso. Potrai sempre farlo tu.",
+    "⚠ Pas prévu pour ce casier": "⚠ Non previsto per questo scaffale",
   });
   const jours = (n) => (+n === 1 ? "giorno" : "giorni");
   const plur = (n, un, plusieurs) => (+n === 1 ? un : plusieurs);

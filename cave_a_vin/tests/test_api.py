@@ -329,6 +329,33 @@ class TestCave(BaseTest):
         self.assertEqual(noms[:2], ["Grand de garde", "Blanc frais"])  # la garde restante prime sur la valeur
         self.assertNotIn("Trop tard", noms)  # garde dépassée : à boire, pas à ranger
 
+    def test_couleurs_prevues_par_casier(self):
+        # #26 : un frigo réglé pour les blancs ne se voit plus proposer de rouges
+        frigo = self.appel("POST", "api/caves", {"nom": "Frigo à blancs", "rangees": 1, "colonnes": 2, "refrigere": "1",
+                                                 "couleurs": ["blanc", "rose", "inconnue"]}, attendu=201)
+        self.assertEqual(frigo["couleurs"], "blanc,rose")
+        self.creer_vin(nom="Grand rouge", couleur="rouge", quantite=1, valeur=200)
+        self.creer_vin(nom="Petit blanc", couleur="blanc", quantite=1, valeur=10)
+        p = self.appel("GET", "api/stats")["place_libre"]
+        self.assertEqual(p["suggestion"]["nom"], "Petit blanc")
+        self.assertEqual([c["nom"] for c in self.appel("GET", f"api/candidats-cave?casier={frigo['id']}")], ["Petit blanc"])
+        self.assertEqual(len(self.appel("GET", "api/candidats-cave")), 2)  # sans casier : tous les vins
+        # une étagère rouge dans la même cave reçoit le rouge
+        etagere = self.appel("POST", "api/caves", {"parent_id": frigo["id"], "position": "bas", "rangees": 1, "colonnes": 1,
+                                                   "refrigere": "1", "couleurs": "rouge"}, attendu=201)
+        self.assertEqual(self.appel("GET", f"api/candidats-cave?casier={etagere['id']}")[0]["nom"], "Grand rouge")
+        # plus de blanc à ranger : le frigo à blancs n'a rien à proposer, l'étagère à rouges oui
+        blanc = [v for v in self.appel("GET", "api/vins") if v["nom"] == "Petit blanc"][0]
+        self.appel("POST", f"api/vins/{blanc['id']}/sortie", {"quantite": 1, "raison": "bue"}, attendu=200)
+        p = self.appel("GET", "api/stats")["place_libre"]
+        self.assertEqual((p["casier_id"], p["suggestion"]["nom"]), (etagere["id"], "Grand rouge"))
+        # tout coché (ou rien) = tous les vins
+        self.appel("PUT", f"api/caves/{frigo['id']}", {"nom": "Frigo", "couleurs": list(cave.COULEURS)}, attendu=200)
+        self.assertEqual(self.appel("GET", f"api/caves/{frigo['id']}")["couleurs"], "")
+        # un changement de nom seul ne touche pas au réglage
+        self.appel("PUT", f"api/caves/{etagere['id']}", {"nom": "Bas"}, attendu=200)
+        self.assertEqual(self.appel("GET", f"api/caves/{frigo['id']}")["etageres"][0]["couleurs"], "rouge")
+
     def test_annuler_une_sortie(self):
         cave = self.appel("POST", "api/caves", {"nom": "Casier", "rangees": 2, "colonnes": 2}, attendu=201)
         vin = self.creer_vin(quantite=1, emplacements=[{"cave_id": cave["id"], "rangee": 2, "colonne": 1}],

@@ -32,10 +32,10 @@ The app speaks **English, French and Italian** and follows the language of your 
 
 What it does:
 
-- **add a wine in one go**: **photograph the bottle**, then its back label: **Home Assistant's AI reads the label** and fills in the form, the **barcode** is read from the back, and the bottle is **cut out and placed on a cellar background** (vaulted cellar, wooden rack, studio, light stone);
+- **add a wine in one go**: **photograph the bottle**, then its back label: **Home Assistant's AI reads the label** and fills in the form, the **barcode** is read from the back, and the bottle is **cut out and placed on a cellar background** (vaulted cellar, wooden rack, studio, light stone). The back-label photo stays available on the wine page, behind the “turn over” button;
 - **full inventory**: wine name, producer, appellation, region, colour, vintage, grapes, size, purchase price, estimated value, supplier, pairings, notes, dated personal note, barcode, photo;
 - **bottles drawn from each wine**: Bordeaux, Burgundy, Alsace flute or Champagne shape, glass and capsule matching the wine, label with producer, name, appellation and vintage;
-- **an accurate cellar map**: describe each rack exactly as it is — **width, height, stacking** (aligned, or offset left / right when bottles nest in the gaps of the layer below) and **rows behind** for deep shelves, plus the **bottle direction** for each row: neck out, base out, alternate, or lying on their side. The map shows bottles lying down, seen from the neck; tap a rack's name: the others fade and its rows move apart (exploded view), each on its own shelf, so every bottle is easy to read. Zoom, search (name, vintage or position such as “B4”), highlight by colour or drinking window, list view, **locate** a wine (its bottles blink). Tap a bottle to take it out or move it, an empty spot to put a bottle there. **Free spots in a wine fridge** are reported, with the wine to put there first;
+- **an accurate cellar map**: describe each rack exactly as it is — **width, height, stacking** (aligned, or offset left / right when bottles nest in the gaps of the layer below) and **rows behind** for deep shelves, plus the **bottle direction** for each row: neck out, base out, alternate, or lying on their side. The map shows bottles lying down, seen from the neck; tap a rack's name: the others fade and its rows move apart (exploded view), each on its own shelf, so every bottle is easy to read. Zoom, search (name, vintage or position such as “B4”), highlight by colour or drinking window, list view, **locate** a wine (its bottles blink). Tap a bottle to take it out or move it, an empty spot to put a bottle there. **Free spots in a wine fridge** are reported, with the wine to put there first; each rack can be **kept for certain wines** (a fridge for whites is no longer offered reds);
 - **take out by barcode**: scan the bottle to take it out; a mistake can be undone with one tap;
 - **drinking window**: “drink from”, “peak”, “drink by”, **estimated by Home Assistant's AI** (producer, appellation, vintage quality, price) and reviewed every month, or by a general rule without AI. A window you corrected by hand is always kept. Wines to drink soon are flagged everywhere;
 - **tastings**: every bottle taken out can get a rating out of 5 and a comment, kept in the history;
@@ -43,7 +43,7 @@ What it does:
 - **cellar climate**: temperature and humidity from your Home Assistant sensors shown large on the home page, in red outside the ideal range;
 - **“Food & Wine”**: choose the dish (beef, lamb, duck, fish, cheese…), the cellar ranks bottles from best to least matching, then those to drink first;
 - **statistics**: bottles, estimated value and price paid, by colour, region, vintage, drinking window and cellar, plus a **ranking of wines by price**; each row opens the matching wines;
-- **wishlist** (wines to buy), also visible in Home Assistant;
+- **wishlist** (wines to buy, or tasted at a restaurant), filled in by photographing the label and the back, also visible in Home Assistant;
 - **backups**: CSV export (Excel), full JSON backup, CSV import;
 - works on computer, tablet and phone, in a light (ivory) or dark (charcoal) theme following the device;
 - **lightweight**: Python, runs on a Raspberry Pi 4 or 5; photo cut-out runs on your own installation, with no outside service.

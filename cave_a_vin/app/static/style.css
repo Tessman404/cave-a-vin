@@ -1339,3 +1339,15 @@ html.camera-ouverte, html.camera-ouverte body { overflow: hidden; }
   .tableau.empilable.sans-vin td:nth-child(3) { grid-area: 1 / 2; text-align: right; }
   .tableau.empilable.sans-vin td:nth-child(4) { grid-area: auto; grid-column: 1 / -1; text-align: left; color: var(--texte-2); font-size: .9rem; }
 }
+
+/* couleurs de vin prévues pour un casier (#26) */
+.champ-couleurs { border: 0; padding: 0; margin: 0; }
+.champ-couleurs legend { font-weight: 600; margin-bottom: 6px; padding: 0; }
+.champ-couleurs .puces { display: flex; flex-wrap: wrap; gap: 6px; }
+.champ-couleurs p { margin: 6px 0 0; }
+.puce-couleur { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 1px solid var(--bord-fort); border-radius: 999px; cursor: pointer; font-size: .92em; }
+.puce-couleur:has(input:checked) { background: var(--accent-doux); border-color: var(--accent); }
+.puce-couleur input { margin: 0; accent-color: var(--accent); }
+.casier-couleurs { display: inline-flex; gap: 2px; align-items: center; margin: 0 4px; }
+.casier-couleurs .pastille { width: 9px; height: 9px; }
+.hors-couleur { display: block; color: var(--danger); }

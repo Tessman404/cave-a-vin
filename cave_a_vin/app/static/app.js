@@ -108,6 +108,19 @@ const positionCase = (b) => {
   return `${LETTRE_RANG(etage)}${b.colonne}${p > 1 ? (p === 2 ? " · derrière" : ` · rang ${p}`) : ""}`;
 };
 
+/** Couleurs de vin prévues pour un casier (#26) : cases à cocher ; toutes cochées = tous les vins. */
+function champCouleurs(selection) {
+  const choisies = (selection || "").split(",").filter(Boolean);
+  return `<fieldset class="large champ-couleurs"><legend>Vins prévus pour ce casier</legend>
+    <div class="puces">${Object.entries(REF.couleurs).map(([k, l]) => `<label class="puce-couleur"><input type="checkbox" name="couleurs" value="${esc(k)}"${!choisies.length || choisies.includes(k) ? " checked" : ""}>
+      <span class="pastille ${esc(k)}"></span>${esc(l)}</label>`).join("")}</div>
+    <p class="muted petit-texte">Un frigo réglé pour les blancs ? Décochez les rouges : Tessvine ne proposera plus d'y ranger un rouge. Vous pourrez toujours le faire vous-même.</p></fieldset>`;
+}
+const couleursCochees = (form) => $$("[name=couleurs]:checked", form).map((x) => x.value);
+/** Texte court des couleurs d'un casier, ou "" s'il accepte tous les vins. */
+const texteCouleurs = (k) => (k.couleurs || "").split(",").filter(Boolean).map((c) => REF.couleurs[c] || c).join(", ");
+const couleurPrevue = (k, couleur) => !k.couleurs || k.couleurs.split(",").includes(couleur);
+
 function options(dict, selection, vide) {
   return (vide !== undefined ? `<option value="">${esc(vide)}</option>` : "") +
     Object.entries(dict).map(([k, v]) => `<option value="${esc(k)}"${String(k) === String(selection ?? "") ? " selected" : ""}>${esc(v)}</option>`).join("");
@@ -475,7 +488,7 @@ function casierVivant(s, climat) {
           <div><b>${p.libres > 1 ? `${nombre(p.libres)} places libres` : "Une place libre"} dans ${esc(p.casier_nom)}</b>
             <span>${v.a_deplacer ? "À y mettre" : "Suggestion"} : ${titreVin(v)}${v.appellation ? ` · ${esc(v.appellation)}` : ""}${v.valeur ? ` · ${euros(v.valeur)}` : ""}${v.a_deplacer && v.depuis ? `, actuellement sur ${esc(v.depuis)}` : ""}</span></div>
           <div class="actions"><a class="bouton petit" href="#/caves/${p.cave_id}?placer=${v.bouteille_id}">Ranger celle-ci</a>
-            <button type="button" class="bouton petit secondaire-clair" id="choisir-vin" data-cave="${p.cave_id}">Choisir un autre vin</button></div></div>`;
+            <button type="button" class="bouton petit secondaire-clair" id="choisir-vin" data-cave="${p.cave_id}" data-casier="${p.casier_id}">Choisir un autre vin</button></div></div>`;
       })() : ""}
     </div>
     <div class="alveoles" aria-hidden="true" style="--colonnes:${colonnes};--colonnes-mobile:${Math.min(colonnes, 10)}">
@@ -536,8 +549,8 @@ async function dialogueFiltre(caveId, nom) {
 }
 
 /** Choisir quel vin mettre dans une place libre de la cave électrique : liste par ordre de priorité, avec étiquettes. */
-async function dialogueCandidats(caveId) {
-  const liste = await api("GET", "candidats-cave");
+async function dialogueCandidats(caveId, casierId) {
+  const liste = await api("GET", "candidats-cave" + (casierId ? `?casier=${casierId}` : ""));
   const d = dialogue(`<span class="surtitre">Place libre</span><h2>Quel vin ranger dans la cave ?</h2>
     <p class="muted petit-texte">Par ordre de priorité : d'abord les vins qui ont le plus d'années de garde devant eux, puis les plus précieux.</p>
     ${liste.length ? `<ul class="a-ranger-liste">${liste.map((c, i) => `<li>
@@ -614,7 +627,7 @@ async function pageAccueil(main) {
   }));
   $$("[data-filtre-regler]", main).forEach((b) => (b.onclick = () => dialogueFiltre(+b.dataset.filtreRegler)));
   const choisirVin = $("#choisir-vin", main);
-  if (choisirVin) choisirVin.onclick = () => dialogueCandidats(+choisirVin.dataset.cave);
+  if (choisirVin) choisirVin.onclick = () => dialogueCandidats(+choisirVin.dataset.cave, +choisirVin.dataset.casier);
   $$("[data-filtre-statut]", main).forEach((a) => a.addEventListener("click", () => {
     filtresVins = { ...filtresVins, statut: a.dataset.filtreStatut, stock: "1" };
   }));
@@ -2122,7 +2135,8 @@ async function pageCaves(main, id, params) {
     const pleines = k.bouteilles.filter((b) => b.rangee).length;
     const taux = `<span class="casier-taux" title="Emplacements occupés">${pleines}/${k.capacite}</span>`;
     const modifier = `<button class="modifier-etagere" type="button" ${k.parent_id ? `data-modifier-etagere="${k.id}"` : "data-modifier-casier"} aria-label="Modifier ${esc(nomCasier(k))}" title="Régler la disposition de ${esc(nomCasier(k))}">✎ Régler</button>`;
-    const froid = k.refrigere ? `<span class="froid-titre" title="Cave électrique : places libres signalées" aria-label="Cave réfrigérée">❄</span>${puceFiltre(k)}` : "";
+    const froid = (k.refrigere ? `<span class="froid-titre" title="Cave électrique : places libres signalées" aria-label="Cave réfrigérée">❄</span>${puceFiltre(k)}` : "")
+      + (k.couleurs ? `<span class="casier-couleurs" title="Vins prévus pour ce casier">${k.couleurs.split(",").map((x) => `<span class="pastille ${esc(x)}"></span>`).join("")}</span>` : "");
     // une étiquette par casier (comme « 3A ») : la toucher met ce casier en avant et éclate ses rangs de derrière
     const nbProf = profondeursDe(k).length;
     const selectionnable = plusieurs || nbProf > 1;
@@ -2222,11 +2236,12 @@ async function pageCaves(main, id, params) {
         <option value=""${c.refrigere === undefined ? " selected" : ""} disabled>Choisir…</option>
         <option value="1"${c.refrigere ? " selected" : ""}>Oui : je serai prévenu des places libres</option>
         <option value="0"${c.refrigere === 0 ? " selected" : ""}>Non : étagère ou casier non refroidi</option></select></label>
+      ${champCouleurs(c.couleurs)}
       <div class="large"><h3 style="margin:6px 0 10px">Disposition des bouteilles</h3><div id="config-disposition"></div></div></div>
     <div class="actions"><button class="bouton" data-fermer>Annuler</button><button class="bouton primaire" type="submit">Enregistrer</button></div>`,
-  { large: true, onSubmit: async (data) => {
+  { large: true, onSubmit: async (data, form) => {
     await api("PUT", `caves/${c.id}`, { nom: data.nom, description: data.description, nom_casier: data.nom_casier, refrigere: data.refrigere,
-      disposition: configCasier.valeur() });
+      couleurs: couleursCochees(form), disposition: configCasier.valeur() });
     toast("Casier modifié");
     route();
   } });
@@ -2598,6 +2613,7 @@ function dialogueEtagere(cave, etagere) {
         <option value=""${etagere?.refrigere === undefined && !cave.refrigere ? " selected" : ""} disabled>Choisir…</option>
         <option value="1"${etagere?.refrigere || (!etagere && cave.refrigere) ? " selected" : ""}>Oui : je serai prévenu des places libres</option>
         <option value="0"${etagere?.refrigere === 0 ? " selected" : ""}>Non : étagère ou casier non refroidi</option></select></label>
+      ${champCouleurs(etagere ? etagere.couleurs : cave.couleurs)}
       ${etagere ? "" : `<div class="large reglage-ligne nombre-rangees"><div class="libelle"><b>Rangées identiques</b><span>ajoutées les unes sous les autres</span></div>
         <div class="pas-a-pas" role="group" aria-label="Rangées identiques"><button type="button" data-nb="-1" aria-label="Moins" disabled>−</button><output id="nb-rangees">1</output><button type="button" data-nb="1" aria-label="Plus">+</button></div></div>`}
     </div>
@@ -2605,8 +2621,9 @@ function dialogueEtagere(cave, etagere) {
       <button class="bouton" data-fermer>Annuler</button><button class="bouton primaire" type="submit">${etagere ? "Enregistrer" : "Enregistrer la rangée"}</button></div>`,
   {
     large: true,
-    onSubmit: async (data) => {
+    onSubmit: async (data, form) => {
       data.disposition = config.valeur();
+      data.couleurs = couleursCochees(form);
       if (etagere) {
         await api("PUT", `caves/${etagere.id}`, { ...data, description: etagere.description });
         toast("Étagère modifiée");
@@ -2647,15 +2664,18 @@ async function dialogueRanger(cave, rangee, colonne) {
   const [nonRangees, vins] = await Promise.all([api("GET", "bouteilles/non-rangees"), api("GET", "vins?stock=all&tri=nom")]);
   const groupes = {};
   nonRangees.forEach((b) => { groupes[b.vin_id] = groupes[b.vin_id] || { ...b, n: 0 }; groupes[b.vin_id].n++; });
-  const ailleurs = Object.values(groupes);
+  // les vins prévus pour ce casier d'abord (#26) ; les autres restent possibles, signalés
+  const prevu = (v) => couleurPrevue(cave, v.couleur);
+  const ailleurs = Object.values(groupes).sort((x, y) => prevu(y) - prevu(x));
   // seulement des bouteilles réellement en stock : celles sans place, puis celles déjà rangées ailleurs (on les déplace)
   const fiches = vins.filter((v) => v.stock > 0 && !groupes[v.id])
-    .sort((x, y) => sansAccent(x.nom).localeCompare(sansAccent(y.nom)) || (x.millesime || 0) - (y.millesime || 0));
+    .sort((x, y) => prevu(y) - prevu(x) || sansAccent(x.nom).localeCompare(sansAccent(y.nom)) || (x.millesime || 0) - (y.millesime || 0));
   const cherche = (v) => sansAccent([v.nom, v.millesime, v.domaine, v.appellation, v.region, v.cepages].filter(Boolean).join(" "));
   const carte = (v, attr, etiquette) => `<button type="button" class="fiche-choix" ${attr} data-cherche="${esc(cherche(v))}" aria-pressed="false">
       <span class="mini-bouteille">${vignetteVin(v, "silhouette", v.nom)}</span>
       <span class="grandit"><span class="titre">${titreVin(v)}</span>
-        <span class="muted petit-texte tronque">${esc([v.appellation || v.region, v.domaine].filter(Boolean).join(" · ")) || "&nbsp;"}</span></span>
+        <span class="muted petit-texte tronque">${esc([v.appellation || v.region, v.domaine].filter(Boolean).join(" · ")) || "&nbsp;"}</span>
+        ${prevu(v) ? "" : `<span class="petit-texte hors-couleur" title="${esc(texteCouleurs(cave))}">⚠ Pas prévu pour ce casier</span>`}</span>
       <span class="etiquette-choix">${etiquette}</span></button>`;
   const d = dialogue(`<span class="surtitre">${esc(nomCasier(cave))}</span><h2>Emplacement ${positionCase({ rangee, colonne })}</h2>
     <input type="hidden" name="bouteille_id">
@@ -2734,6 +2754,7 @@ function dialogueCave(c) {
         <option value="" selected disabled>Choisir…</option>
         <option value="1">Oui : je serai prévenu des places libres</option>
         <option value="0">Non : étagère ou casier non refroidi</option></select></label>
+      ${champCouleurs("")}
       <label class="large">Plan<select name="avec_plan">
         <option value="1" selected>Casier avec un plan : chaque bouteille a sa place</option>
         <option value="0">Rangement libre, sans plan (carton, étagère en vrac…)</option></select></label>
@@ -2742,9 +2763,9 @@ function dialogueCave(c) {
     <div class="actions"><button class="bouton" data-fermer>Annuler</button><button class="bouton primaire" type="submit">Enregistrer</button></div>`,
   {
     large: !c,
-    onSubmit: async (data) => {
+    onSubmit: async (data, form) => {
       const corps = c ? { nom: data.nom, description: data.description }
-        : { nom: data.nom, description: data.description, refrigere: data.refrigere,
+        : { nom: data.nom, description: data.description, refrigere: data.refrigere, couleurs: couleursCochees(form),
             ...(data.avec_plan === "1" ? { disposition: config.valeur() } : { rangees: 0, colonnes: 0 }) };
       const r = c ? await api("PUT", `caves/${c.id}`, corps) : await api("POST", "caves", corps);
       toast("Cave enregistrée");

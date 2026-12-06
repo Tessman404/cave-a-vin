@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 1.30.0
+
+- **Vins prévus pour chaque casier (#26)** : dans le réglage d'une cave ou d'une étagère, on coche les vins prévus
+  (rouges, blancs, rosés…). Un frigo réglé pour les blancs ne se voit plus proposer de rouges dans les places libres
+  et les suggestions ; on peut toujours y ranger un rouge soi-même, Tessvine le signale simplement. Les pastilles de
+  couleur à côté du nom du casier rappellent le réglage. Rien ne change sans réglage : tous les vins sont prévus.
+- **Nouvelles photos de présentation** (français et anglais).
+
 ## 1.29.0
 
 - **Contre-étiquette gardée (#31)** : la photo du verso prise à l'ajout est conservée dans la fiche du vin. Elle se

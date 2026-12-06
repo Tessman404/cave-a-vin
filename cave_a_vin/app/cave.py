@@ -936,6 +936,20 @@ def _placement_etagere(db, data):
     return parent_id, ref_id, position
 
 
+def nettoyer_couleurs(valeur):
+    """Couleurs de vin prévues pour un casier (#26) : liste ou texte « rouge,blanc ». Toutes ou aucune = vide."""
+    if isinstance(valeur, str):
+        valeur = valeur.split(",")
+    choisies = [k for k in COULEURS if k in {str(v).strip() for v in (valeur or [])}]
+    return "" if not choisies or len(choisies) == len(COULEURS) else ",".join(choisies)
+
+
+def couleur_prevue(casier, couleur):
+    """Le casier est-il prévu pour cette couleur de vin ? (sans réglage : toutes)"""
+    prevues = (casier.get("couleurs") or "") if isinstance(casier, dict) else (casier or "")
+    return not prevues or couleur in prevues.split(",")
+
+
 def creer_cave(db, data):
     nom = (data.get("nom") or "").strip()
     etagere = data.get("parent_id") not in (None, "", 0, "0")
@@ -945,6 +959,7 @@ def creer_cave(db, data):
     if etagere and not (rangees and colonnes):
         raise ErreurAPI("Une étagère a au moins une rangée et une colonne")
     refrigere = 1 if data.get("refrigere") in (True, 1, "1", "true", "oui") else 0
+    couleurs = nettoyer_couleurs(data.get("couleurs"))
     with db.transaction() as conn:
         if etagere:
             cur = conn.execute("INSERT INTO caves (nom, rangees, colonnes, description, created_at, parent_id, position, ref_id, refrigere, disposition) "
@@ -953,6 +968,7 @@ def creer_cave(db, data):
         else:
             cur = conn.execute("INSERT INTO caves (nom, rangees, colonnes, description, created_at, refrigere, disposition) VALUES (?, ?, ?, ?, ?, ?, ?)",
                                (nom, rangees, colonnes, description, maintenant(), refrigere, disposition))
+        conn.execute("UPDATE caves SET couleurs = ? WHERE id = ?", (couleurs, cur.lastrowid))
     return lire_cave(db, cur.lastrowid)
 
 
@@ -1019,6 +1035,8 @@ def modifier_cave(db, cave_id, data):
         if "refrigere" in data:
             conn.execute("UPDATE caves SET refrigere = ? WHERE id = ?",
                          (1 if data["refrigere"] in (True, 1, "1", "true", "oui") else 0, cave_id))
+        if "couleurs" in data:
+            conn.execute("UPDATE caves SET couleurs = ? WHERE id = ?", (nettoyer_couleurs(data["couleurs"]), cave_id))
         if not actuelle["parent_id"] and "nom_casier" in data:
             conn.execute("UPDATE caves SET nom_casier = ? WHERE id = ?", ((data.get("nom_casier") or "").strip()[:60], cave_id))
         if actuelle["parent_id"] and data.get("position") in POSITIONS:
@@ -1184,12 +1202,13 @@ def suggerer(db, plat=None, couleur=None, limite=5):
 
 # --------------------------------------------------------------------------- statistiques
 
-def candidats_cave(db, limite=None):
+def candidats_cave(db, limite=None, couleurs=""):
     """Bouteilles à mettre en priorité dans une cave électrique, une par vin.
     Candidates : les bouteilles non rangées et celles des casiers non réfrigérés (jamais celles d'un réfrigérateur,
     qu'on va boire, ni celles déjà en cave électrique). Priorité : les vins qui profitent le plus d'une garde stable,
     c'est-à-dire ceux qui ont le plus d'années de garde devant eux, puis les plus précieux. La température de service
-    (un blanc ou un champagne se boit frais) n'entre pas en compte."""
+    (un blanc ou un champagne se boit frais) n'entre pas en compte. Avec `couleurs` (réglage d'un casier, #26),
+    seuls les vins de ces couleurs sont proposés."""
     annee = annee_courante()
     lignes = db.all(f"""SELECT b.id AS bouteille_id, b.rangee IS NOT NULL AS a_deplacer,
                                CASE WHEN c.id IS NULL THEN '' ELSE {NOM_COMPLET} END AS depuis,
@@ -1207,6 +1226,8 @@ def candidats_cave(db, limite=None):
         par_vin.setdefault(l["vin_id"], {**l, "nombre": 0})["nombre"] += 1
     candidats = []
     for c in par_vin.values():
+        if not couleur_prevue(couleurs, c["couleur"]):
+            continue  # casier prévu pour d'autres vins (frigo à blancs, par exemple)
         c["a_deplacer"], c["a_photo"] = bool(c["a_deplacer"]), bool(c["a_photo"])
         c["statut"] = statut_garde(c, annee)
         if c["statut"] == "depasse":
@@ -1225,12 +1246,8 @@ def candidats_cave(db, limite=None):
 
 def place_libre(db):
     """Première cave électrique (casier réfrigéré) qui a des places libres, et la bouteille la plus prioritaire à y
-    mettre (voir candidats_cave). None s'il n'y a rien à proposer."""
-    candidats = candidats_cave(db, 1)
-    if not candidats:
-        return None
-    suggestion = candidats[0]
-    casiers = db.all("""SELECT c.id, c.nom, c.nom_casier, c.parent_id, c.position, c.rangees, c.colonnes, c.disposition,
+    mettre (voir candidats_cave), parmi les vins prévus pour ce casier. None s'il n'y a rien à proposer."""
+    casiers = db.all("""SELECT c.id, c.nom, c.nom_casier, c.parent_id, c.position, c.rangees, c.colonnes, c.disposition, c.couleurs,
                                COALESCE(p.nom, c.nom) AS cave_nom, COALESCE(c.parent_id, c.id) AS cave_id,
                                (SELECT COUNT(*) FROM bouteilles b WHERE b.cave_id = c.id AND b.rangee IS NOT NULL) AS occupees
                         FROM caves c LEFT JOIN caves p ON p.id = c.parent_id
@@ -1238,15 +1255,21 @@ def place_libre(db):
                         ORDER BY COALESCE(c.parent_id, c.id), c.parent_id IS NOT NULL, c.id""")
     for k in casiers:
         k["capacite"] = len(cases(_Ligne(k)))
+    meilleurs = {}  # par réglage de couleurs : le calcul ne se refait pas pour chaque casier
     for k in casiers:
         libres = k["capacite"] - k["occupees"]
         if libres > 0:
+            if k["couleurs"] not in meilleurs:
+                meilleurs[k["couleurs"]] = (candidats_cave(db, 1, k["couleurs"]) or [None])[0]
+            suggestion = meilleurs[k["couleurs"]]
+            if not suggestion:
+                continue
             if k["parent_id"]:
                 nom = k["nom"] or "étagère " + {"haut": "du haut", "gauche": "de gauche", "droite": "de droite"}.get(k["position"], "du bas")
                 nom = f"{k['cave_nom']} · {nom}"
             else:
                 nom = k["nom_casier"] or k["nom"]
-            return {"cave_id": k["cave_id"], "casier_id": k["id"], "casier_nom": nom, "libres": libres,
+            return {"cave_id": k["cave_id"], "casier_id": k["id"], "casier_nom": nom, "libres": libres, "couleurs": k["couleurs"],
                     "total_libres": sum(max(0, x["capacite"] - x["occupees"]) for x in casiers), "suggestion": suggestion}
     return None
 
