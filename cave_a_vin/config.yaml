@@ -3,6 +3,8 @@ version: "1.31.0"
 slug: cave_a_vin
 description: Gérez votre cave à vin (inventaire, plan de cave, garde, dégustations) directement dans Home Assistant
 url: https://github.com/Tessman404/cave-a-vin
+# module préparé à l'avance par GitHub (.github/workflows/module.yml) : Home Assistant le télécharge sans le construire
+image: ghcr.io/tessman404/{arch}-addon-cave_a_vin
 arch:
   - aarch64
   - amd64
