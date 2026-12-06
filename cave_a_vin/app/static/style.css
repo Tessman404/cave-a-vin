@@ -842,14 +842,12 @@ dialog .actions { justify-content: flex-end; margin-top: 22px; }
 .plan .case-cave.estompee svg { opacity: .16; filter: grayscale(.8); }
 .plan .case-cave.estompee::after { opacity: .2; }
 .plan .case-cave.trouvee svg { filter: drop-shadow(0 0 1.5px rgba(255, 228, 170, .95)) drop-shadow(0 0 7px rgba(217, 185, 107, .65)); }
-/* localisation : la bouteille clignote, une fois en noir, une fois en rouge */
-.plan .case-cave.surligne { z-index: 60 !important; }
+/* localisation : la bouteille pulse avec un halo doré, au-dessus de toutes les autres (rangs de devant : z-index ~200+) */
+.plan .case-cave.surligne { z-index: 899 !important; }
 .plan .case-cave.surligne svg { animation: clignote-bouteille 1.4s ease-in-out infinite; }
 @keyframes clignote-bouteille {
-  0%, 100% { filter: drop-shadow(0 0 0 transparent); transform: scale(1); }
-  25% { filter: brightness(.15) drop-shadow(0 0 3px #000) drop-shadow(0 0 1px #000); transform: scale(1.12); }
-  50% { filter: drop-shadow(0 0 0 transparent); transform: scale(1); }
-  75% { filter: sepia(1) saturate(9) hue-rotate(-50deg) brightness(.85) drop-shadow(0 0 6px #e0102a) drop-shadow(0 0 2px #e0102a); transform: scale(1.12); }
+  0%, 50%, 100% { filter: drop-shadow(0 0 0 transparent); transform: scale(1); }
+  25%, 75% { filter: brightness(1.2) drop-shadow(0 0 2px var(--or-vif)) drop-shadow(0 0 8px rgba(217, 185, 107, .85)); transform: scale(1.12); }
 }
 @media (prefers-reduced-motion: reduce) { .plan .case-cave.surligne svg { filter: drop-shadow(0 0 3px #e0102a) drop-shadow(0 0 6px #e0102a); } }
 /* choix d'un emplacement dans un formulaire */
