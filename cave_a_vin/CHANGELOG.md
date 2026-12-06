@@ -1,5 +1,10 @@
 # Journal des modifications
 
+## 1.28.1
+
+- **Ajout de l'intégration** : correction du message « Translation error: INVALID_TAG » qui cachait l'explication
+  de l'adresse à saisir. L'adresse à mettre est `http://NOM_D_HOTE_DU_MODULE:8099` (nom d'hôte dans l'onglet Info du module).
+
 ## 1.28.0
 
 - **Noter un vin plus tard (#29)** : dans l'historique et la fiche d'un vin, un lien « Noter » sur chaque sortie permet
