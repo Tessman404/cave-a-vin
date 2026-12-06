@@ -405,6 +405,9 @@ def modifier_vin(db, vin_id, data):
         vin["garde_source"] = data["garde_source"]
     elif any(c in vin and vin[c] != actuel[c] for c in CHAMPS_GARDE):
         vin["garde_source"] = "manuel"  # fenêtre corrigée à la main : l'IA n'y touchera plus
+    if "valeur" in vin and vin["valeur"] != actuel["valeur"]:
+        # valeur corrigée à la main : l'IA n'y touchera plus ; effacée : l'IA la réestimera
+        vin.update(valeur_source="manuel" if vin["valeur"] is not None else "", valeur_min=None, valeur_max=None)
     if vin:
         vin["updated_at"] = maintenant()
         with db.transaction() as conn:
@@ -1298,6 +1301,9 @@ def statistiques(db):
     vins = lister_vins(db, {"stock": "1"})
     total = sum(v["stock"] for v in vins)
     valeur = sum((v["valeur_unitaire"] or 0) * v["stock"] for v in vins)
+    # fourchette de la valeur : bas et haut estimés par l'IA, sinon la valeur elle-même
+    valeur_min = sum((v.get("valeur_min") or v["valeur_unitaire"] or 0) * v["stock"] for v in vins)
+    valeur_max = sum((v.get("valeur_max") or v["valeur_unitaire"] or 0) * v["stock"] for v in vins)
     paye = sum((v["prix_achat"] or 0) * v["stock"] for v in vins)
     sans_prix = sum(v["stock"] for v in vins if v["prix_achat"] is None)
 
@@ -1335,6 +1341,8 @@ def statistiques(db):
         "sans_emplacement": sans_emplacement,
         "place_libre": place_libre(db),
         "valeur": round(valeur, 2),
+        "valeur_min": round(valeur_min, 2),
+        "valeur_max": round(valeur_max, 2),
         "valeur_payee": round(paye, 2),
         "sans_prix_achat": sans_prix,
         "par_couleur": repartition("couleur", COULEURS),

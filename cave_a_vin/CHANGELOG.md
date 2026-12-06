@@ -1,5 +1,15 @@
 # Journal des modifications
 
+## 1.32.0
+
+- **Valeur des vins plus juste, toute seule** :
+  - l'IA part du **prix payé** (et de l'année d'achat) comme repère, au lieu de deviner à partir du seul nom ;
+  - elle est interrogée **trois fois** et Tessvine garde l'avis du milieu : les réponses farfelues sont écartées ;
+  - chaque vin reçoit une **fourchette** (bas et haut du marché), visible sur sa fiche, et la valeur de la cave aussi ;
+  - les valeurs sont **réestimées tous les trois mois**, et toutes une première fois avec cette méthode juste après
+    la mise à jour ;
+  - une valeur **corrigée à la main** n'est plus jamais remplacée ; l'effacer la rend à l'IA.
+
 ## 1.31.0
 
 - **Envies repensées** : la liste revient telle qu'avant. « Ajouter » ouvre directement l'appareil photo pour l'étiquette,

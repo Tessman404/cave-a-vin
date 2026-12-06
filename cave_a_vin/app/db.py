@@ -116,6 +116,9 @@ class Database:
                                 ("garde_source", "TEXT NOT NULL DEFAULT ''"), ("garde_ia_debut", "INTEGER"),
                                 ("garde_ia_apogee", "INTEGER"), ("garde_ia_fin", "INTEGER"), ("garde_ia_date", "TEXT"),
                                 ("garde_ia_note", "TEXT NOT NULL DEFAULT ''"),
+                                # valeur : « manuel » (corrigée à la main, l'IA n'y touche plus) ou « ia » (1.32)
+                                ("valeur_source", "TEXT NOT NULL DEFAULT ''"), ("valeur_min", "REAL"),
+                                ("valeur_max", "REAL"), ("valeur_date", "TEXT"),
                                 ("note_perso", "TEXT NOT NULL DEFAULT ''"),  # rappel personnel (1.7.1)
                                 ("note_date", "TEXT NOT NULL DEFAULT ''"),  # date de l'occasion (1.12)
                                 ("note_rappel", "TEXT NOT NULL DEFAULT ''"),  # date pour laquelle on a déjà prévenu

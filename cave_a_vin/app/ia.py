@@ -9,9 +9,11 @@ import logging
 import os
 import re
 import secrets
+import statistics
 import time
 import urllib.error
 import urllib.request
+from datetime import datetime
 from pathlib import Path
 
 from . import ha
@@ -368,28 +370,70 @@ def estimer_garde(reglages, vin, annee_achat, annee, timeout=90):
 # --------------------------------------------------------------------------- estimation de la valeur
 
 INSTRUCTIONS_VALEUR = (
-    "Tu es caviste. Estime le prix de marché indicatif actuel d'une bouteille de ce vin, en {devise} :\n{fiche}\n\n"
-    "Donne un seul nombre, exprimé en {devise} (et non dans une autre devise), pour une bouteille. Si tu ne connais pas "
-    "ce vin précisément, raisonne sur le producteur, l'appellation, le millésime et le format."
+    "Tu es caviste et expert de la cote des vins. Estime ce qu'il faudrait payer AUJOURD'HUI ({annee}) pour acheter "
+    "une bouteille de ce vin chez un caviste ou un site de vente sérieux en France, en {devise} :\n{fiche}\n\n"
+    "Méthode :\n"
+    "- pars des prix de vente habituels de ce producteur, de cette cuvée et de ce millésime ; ne les confonds pas avec "
+    "le second vin, une autre cuvée ou un autre millésime ;\n"
+    "- {repere}\n"
+    "- tiens compte du format (un magnum vaut environ le double), de l'âge et de la réputation du millésime ;\n"
+    "- un vin courant (vin de pays, vin de table, appellation régionale peu connue) vaut le plus souvent quelques "
+    "euros à une vingtaine d'euros : ne surestime pas.\n"
+    "Donne trois nombres pour une bouteille, en {devise} (et non dans une autre devise) : le prix le plus probable, "
+    "un prix bas et un prix haut de la fourchette du marché."
 )
+STRUCTURE_VALEUR = {
+    "probable": {"description": "Prix le plus probable d'une bouteille aujourd'hui", "required": True, "selector": NOMBRE},
+    "bas": {"description": "Bas de la fourchette du marché", "required": True, "selector": NOMBRE},
+    "haut": {"description": "Haut de la fourchette du marché", "required": True, "selector": NOMBRE},
+}
+AVIS_VALEUR = 3  # l'IA est interrogée trois fois : on garde l'avis du milieu, les écarts isolés sont écartés
 
 
-def estimer_valeur(reglages, vin, annee_achat, timeout=90):
-    """Demande à l'IA la valeur d'une bouteille, dans la devise choisie ; renvoie un nombre."""
+def _repere_prix(vin, annee_achat, devise, avec_repere=True):
+    """Phrase qui donne à l'IA le prix payé comme point de départ (le meilleur repère disponible)."""
+    prix = vin.get("prix_achat") if avec_repere else None
+    if prix:
+        return (f"repère : cette bouteille a été payée {prix:.2f} {devise} en {annee_achat}. C'est un point de départ "
+                "fiable ; fais-le évoluer selon la cote actuelle du vin (souvent stable pour un vin courant, en hausse "
+                "pour un grand vin qui vieillit bien), sans t'en écarter fortement sans raison claire ;")
+    return "aucun prix d'achat n'est connu : raisonne sur la cote habituelle du vin ;"
+
+
+def _un_avis_valeur(reglages, vin, annee_achat, devise, timeout, avec_repere=True):
+    donnees = _appeler(reglages, {
+        "task_name": "Valeur d'un vin",
+        "instructions": INSTRUCTIONS_VALEUR.format(
+            devise=devise, annee=datetime.now().year, repere=_repere_prix(vin, annee_achat, devise, avec_repere),
+            fiche=fiche_texte(vin, annee_achat, devise, avec_prix=False)),
+        "structure": STRUCTURE_VALEUR,
+    }, timeout, usage="garde")
+    try:
+        probable, bas, haut = (_nombre(donnees[k]) for k in ("probable", "bas", "haut"))
+    except (KeyError, TypeError, ValueError):
+        raise IAErreur("L'IA n'a pas donné de valeur exploitable")
+    if not 0.5 <= probable <= VALEUR_MAX:
+        raise IAErreur(f"Estimation de l'IA incohérente ({probable:g} {devise})")
+    bas, haut = sorted((bas, haut))
+    return probable, min(bas, probable), max(haut, probable)
+
+
+def estimer_valeur(reglages, vin, annee_achat, timeout=90, avis=AVIS_VALEUR, avec_repere=True):
+    """Valeur d'une bouteille, dans la devise choisie : {"valeur", "min", "max"}.
+
+    L'IA est interrogée plusieurs fois et l'avis du milieu est retenu (médiane), ce qui écarte les réponses isolées
+    très éloignées ; la fourchette est la médiane des bas et des hauts."""
     possible = etat(reglages, image=False)
     if not possible["possible"]:
         raise IAErreur(possible["raison"])
     devise = devise_code(reglages)
-    donnees = _appeler(reglages, {
-        "task_name": "Valeur d'un vin",
-        "instructions": INSTRUCTIONS_VALEUR.format(devise=devise, fiche=fiche_texte(vin, annee_achat, devise, avec_prix=False)),
-        "structure": {"valeur": {"description": f"Prix de marché indicatif d'une bouteille, en {devise}", "required": True,
-                                 "selector": NOMBRE}},
-    }, timeout, usage="garde")
-    try:
-        valeur = _nombre(donnees["valeur"])
-    except (KeyError, TypeError, ValueError):
-        raise IAErreur("L'IA n'a pas donné de valeur exploitable")
-    if not 0.5 <= valeur <= VALEUR_MAX:
-        raise IAErreur(f"Estimation de l'IA incohérente ({valeur:g} {devise})")
-    return round(valeur, 2)
+    avis_recus, erreur = [], None
+    for _ in range(avis):
+        try:
+            avis_recus.append(_un_avis_valeur(reglages, vin, annee_achat, devise, timeout, avec_repere))
+        except IAErreur as e:
+            erreur = e
+    if not avis_recus:
+        raise erreur or IAErreur("L'IA n'a pas donné de valeur exploitable")
+    probable, bas, haut = (statistics.median(a[i] for a in avis_recus) for i in range(3))
+    return {"valeur": round(probable, 2), "min": round(min(bas, probable), 2), "max": round(max(haut, probable), 2)}

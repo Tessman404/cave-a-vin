@@ -472,7 +472,7 @@ function casierVivant(s, climat) {
       ${climatBandeau(climat)}
       <div class="chiffres">
         <div><strong>${nombre(s.references)}</strong><span>${s.references > 1 ? "références" : "référence"}</span></div>
-        <div title="Valeur de marché indicative, souvent estimée par l'IA"><strong>${euros(s.valeur)}</strong><span>valeur estimée</span></div>
+        <div title="${s.valeur_max > s.valeur_min ? `Entre ${euros(s.valeur_min)} et ${euros(s.valeur_max)} selon le marché` : "Valeur de marché indicative, estimée par l'IA"}"><strong>${euros(s.valeur)}</strong><span>valeur estimée</span></div>
         ${s.valeur_payee ? `<div title="${s.sans_prix_achat ? `${pluriel(s.sans_prix_achat, "bouteille")} sans prix d'achat renseigné` : "Prix d'achat de toutes les bouteilles"}"><strong>${euros(s.valeur_payee)}</strong><span>payé${s.sans_prix_achat ? " (prix connus)" : ""}</span></div>` : ""}
         <div><strong>${nombre(s.bues_annee)}</strong><span>${s.bues_annee > 1 ? "bues" : "bue"} en ${s.annee}</span></div>
         ${s.sans_emplacement ? `<a class="a-ranger" href="#/caves?ranger=1" title="Bouteilles sans emplacement sur le plan"><strong>${nombre(s.sans_emplacement)}</strong><span>à ranger ›</span></a>` : ""}
@@ -649,7 +649,7 @@ async function pageStats(main) {
     <div class="stats-chiffres">
       ${tuile(nombre(s.bouteilles), s.bouteilles > 1 ? "bouteilles" : "bouteille")}
       ${tuile(nombre(s.references), s.references > 1 ? "références" : "référence")}
-      ${tuile(euros(s.valeur), "valeur estimée")}
+      ${tuile(euros(s.valeur), s.valeur_max > s.valeur_min ? `valeur estimée (${euros(s.valeur_min)} à ${euros(s.valeur_max)})` : "valeur estimée")}
       ${s.valeur_payee ? tuile(euros(s.valeur_payee), "payé") : ""}
       ${prixMoyen ? tuile(euros(prixMoyen), "par bouteille en moyenne") : ""}
       ${tuile(nombre(s.bues_annee), `${s.bues_annee > 1 ? "bues" : "bue"} en ${s.annee}`)}
@@ -887,7 +887,9 @@ async function pageVin(main, id) {
         <div class="carte"><h2>Caractéristiques</h2><dl class="proprietes">
           ${prop("Appellation", esc(v.appellation))}${prop("Région", esc(v.region))}${prop("Pays", esc(v.pays))}
           ${prop("Cépages", esc(v.cepages))}${prop("Format", esc(v.format))}${prop("Degré", v.degre != null ? v.degre + " %" : "")}
-          ${prop("Prix d'achat", v.prix_achat != null ? euros(v.prix_achat) : "")}${prop("Valeur estimée", v.valeur != null ? euros(v.valeur) : "")}
+          ${prop("Prix d'achat", v.prix_achat != null ? euros(v.prix_achat) : "")}${prop("Valeur estimée", v.valeur != null ? `${euros(v.valeur)}${v.valeur_min != null && v.valeur_max != null && v.valeur_max > v.valeur_min
+            ? ` <span class="muted petit-texte">(${euros(v.valeur_min)} à ${euros(v.valeur_max)})</span>` : ""}${v.valeur_source === "manuel"
+            ? ` <span class="muted petit-texte">· saisie à la main</span>` : ""}` : "")}
           ${prop("Fournisseur", esc(v.fournisseur))}
           ${prop("À boire", v.garde_debut || v.garde_fin ? `${v.garde_debut || "?"} → ${v.garde_fin || "?"}` : "")}
           ${prop("Apogée", v.garde_apogee)}

@@ -48,18 +48,42 @@ def estimer_vin(db, reglages, vin_id, appliquer=None):
     return cave.lire_vin(db, vin_id)
 
 
-def estimer_valeur_vin(db, reglages, vin_id):
-    """Interroge l'IA pour la valeur d'un vin, dans la devise choisie, et l'enregistre."""
+PERIODE_VALEUR = timedelta(days=90)  # la cote d'un vin bouge lentement : réestimation tous les trois mois
+
+
+def estimer_valeur_vin(db, reglages, vin_id, forcer=False):
+    """Interroge l'IA pour la valeur d'un vin, dans la devise choisie, et l'enregistre (avec sa fourchette).
+
+    Une valeur corrigée à la main n'est jamais remplacée, sauf `forcer` (changement de devise)."""
     vin = cave.lire_vin(db, vin_id, details=False)
-    valeur = ia.estimer_valeur(reglages, vin, annee_achat(db, vin_id))
+    if vin.get("valeur_source") == "manuel" and not forcer:
+        return vin["valeur"]
+    # après un changement de devise (forcer), le prix payé est dans l'ancienne devise : il ne sert pas de repère
+    estimation = ia.estimer_valeur(reglages, vin, annee_achat(db, vin_id), avec_repere=not forcer)
+    condition = "" if forcer else " AND valeur_source != 'manuel'"  # relue à l'écriture : une saisie faite entre-temps gagne
     with db.transaction() as conn:
-        conn.execute("UPDATE vins SET valeur = ? WHERE id = ?", (valeur, vin_id))
-    return valeur
+        conn.execute(f"""UPDATE vins SET valeur = ?, valeur_min = ?, valeur_max = ?, valeur_source = 'ia', valeur_date = ?
+                         WHERE id = ?{condition}""",
+                     (estimation["valeur"], estimation["min"], estimation["max"], maintenant(), vin_id))
+    return estimation["valeur"]
+
+
+def valeur_a_refaire(db, vin_id):
+    """Valeur à (ré)estimer : absente, jamais estimée par la nouvelle méthode, ou plus vieille que trois mois."""
+    v = db.one("SELECT valeur, valeur_source, valeur_date FROM vins WHERE id = ?", (vin_id,))
+    if not v or v["valeur_source"] == "manuel":
+        return False
+    if not v["valeur"] or not v["valeur_date"]:
+        return True
+    try:
+        return datetime.now() - datetime.fromisoformat(v["valeur_date"]) >= PERIODE_VALEUR
+    except ValueError:
+        return True
 
 
 def completer_valeur(db, reglages, vin_id):
-    """Vin sans valeur estimée : l'IA la remplit (une valeur existante, saisie ou non, n'est jamais remplacée ici)."""
-    if db.scalar("SELECT valeur FROM vins WHERE id = ?", (vin_id,)):
+    """Valeur absente ou ancienne : l'IA l'estime (une valeur corrigée à la main n'est jamais remplacée)."""
+    if not valeur_a_refaire(db, vin_id):
         return None
     try:
         return estimer_valeur_vin(db, reglages, vin_id)
@@ -96,6 +120,9 @@ class Planificateur:
             try:
                 if self.a_faire():
                     self.tout_estimer()
+                elif (ids := self.valeurs_a_refaire()) and not self.etat_valeurs["en_cours"]:
+                    self.etat_valeurs = {"en_cours": True, "fait": 0, "total": len(ids), "erreurs": [], "termine_le": None}
+                    self.toutes_les_valeurs(ids, forcer=False)  # valeurs absentes ou de plus de trois mois
             except Exception:  # noqa: BLE001 - la tâche de fond ne doit jamais s'arrêter
                 log.exception("Estimation mensuelle de la garde")
             self._arret.wait(self.intervalle)
@@ -111,6 +138,15 @@ class Planificateur:
             return datetime.now() - datetime.fromisoformat(derniere) >= PERIODE
         except ValueError:
             return True
+
+    def valeurs_a_refaire(self):
+        """Vins en cave dont la valeur est à (ré)estimer, si l'estimation automatique est active."""
+        reglages = self.app.reglages()
+        if reglages.get("ia_garde_auto", "1") != "1" or not ia.etat(reglages, image=False)["possible"]:
+            return []
+        db = self.app.db
+        ids = [r["id"] for r in db.all("SELECT DISTINCT vin_id AS id FROM bouteilles")]
+        return [i for i in ids if valeur_a_refaire(db, i)]
 
     # ---------------------------------------------------------------- exécution
 
@@ -164,7 +200,7 @@ class Planificateur:
         threading.Thread(target=self.toutes_les_valeurs, args=(ids,), name="valeurs-ia", daemon=True).start()
         return True
 
-    def toutes_les_valeurs(self, ids):
+    def toutes_les_valeurs(self, ids, forcer=True):
         if not self._verrou_valeurs.acquire(blocking=False):
             return
         try:
@@ -174,7 +210,7 @@ class Planificateur:
                 if self._arret.is_set():
                     break
                 try:
-                    estimer_valeur_vin(db, self.app.reglages(), vin_id)
+                    estimer_valeur_vin(db, self.app.reglages(), vin_id, forcer=forcer)
                 except (ia.IAErreur, cave.ErreurAPI) as e:
                     nom = (db.one("SELECT nom FROM vins WHERE id = ?", (vin_id,)) or {}).get("nom", vin_id)
                     self.etat_valeurs["erreurs"].append(f"{nom} : {e}")

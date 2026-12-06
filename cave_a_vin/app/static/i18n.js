@@ -495,6 +495,8 @@ const I18N = (() => {
     "✓ Marquer comme fait": "✓ Mark as done",
     "✓ Fait": "✓ Done",
     "Fiche reprise de votre envie": "Details taken from your wish",
+    // 1.32 : valeur des vins
+    "· saisie à la main": "· entered by hand",
   };
 
   /* ---------------------------------------------------------------- motifs (phrases avec nombres ou noms) */
@@ -578,6 +580,9 @@ const I18N = (() => {
     [/^Supprimer « (.+) »(?: et ses (\d+) étagères?)? \? Ses (\d+) bouteille\(s\) resteront dans votre inventaire, sans emplacement\.$/, (m) => `Delete “${m[1]}”${m[2] ? ` and its ${m[2]} rack(s)` : ""}? Its ${m[3]} bottle(s) will stay in your inventory, without a spot.`],
     [/^Supprimer « (.+) » \? Ses (\d+) bouteille\(s\) resteront dans la cave, sans emplacement précis\.$/, (m) => `Delete “${T(m[1])}”? Its ${m[2]} bottle(s) will stay in the cellar, without a specific spot.`],
     [/^Supprimer « (.+) » de vos envies \?$/, (m) => `Remove “${m[1]}” from your wishlist?`],
+    [/^\((.+) à (.+)\)$/, (m) => `(${m[1]} to ${m[2]})`],
+    [/^valeur estimée \((.+) à (.+)\)$/, (m) => `estimated value (${m[1]} to ${m[2]})`],
+    [/^Entre (.+) et (.+) selon le marché$/, (m) => `Between ${m[1]} and ${m[2]} depending on the market`],
     [/^Êtes-vous sûr de vouloir consommer ce vin \?([\s\S]*)$/, (m) => `Are you sure you want to drink this wine?${m[1]}`],
     [/^Aucun vin de votre cave ne porte le code-barres (.+)$/, (m) => `No wine in your cellar has the barcode ${m[1]}`],
     [/^(.+) : plus aucune bouteille en cave$/, (m) => `${m[1]}: no bottles left in the cellar`],
@@ -912,6 +917,8 @@ const I18N = (() => {
     "✓ Marquer comme fait": "✓ Segna come fatto",
     "✓ Fait": "✓ Fatto",
     "Fiche reprise de votre envie": "Scheda ripresa dal tuo desiderio",
+    // 1.32 : valeur des vins
+    "· saisie à la main": "· inserito a mano",
   });
   const jours = (n) => (+n === 1 ? "giorno" : "giorni");
   const plur = (n, un, plusieurs) => (+n === 1 ? un : plusieurs);
@@ -992,6 +999,9 @@ const I18N = (() => {
     [/^Supprimer définitivement « (.+) » et ses (\d+) bouteille\(s\) \? L'historique des dégustations est conservé\.$/, (m) => `Eliminare definitivamente « ${m[1]} » e le sue ${m[2]} bottiglie? La cronologia delle degustazioni viene conservata.`],
     [/^Supprimer « (.+) »(?: et ses (\d+) étagères?)? \? Ses (\d+) bouteille\(s\) resteront dans votre inventaire, sans emplacement\.$/, (m) => `Eliminare « ${m[1]} »${m[2] ? ` e i suoi ${m[2]} scaffali` : ""}? Le sue ${m[3]} bottiglie resteranno nel tuo inventario, senza posto.`],
     [/^Supprimer « (.+) » de vos envies \?$/, (m) => `Eliminare « ${m[1]} » dai desideri?`],
+    [/^\((.+) à (.+)\)$/, (m) => `(da ${m[1]} a ${m[2]})`],
+    [/^valeur estimée \((.+) à (.+)\)$/, (m) => `valore stimato (da ${m[1]} a ${m[2]})`],
+    [/^Entre (.+) et (.+) selon le marché$/, (m) => `Tra ${m[1]} e ${m[2]} secondo il mercato`],
     [/^Supprimer « (.+) » \? Ses (\d+) bouteille\(s\) resteront dans la cave, sans emplacement précis\.$/, (m) => `Eliminare « ${Ti(m[1])} »? Le sue ${m[2]} bottiglie resteranno nella cantina, senza un posto preciso.`],
     [/^Êtes-vous sûr de vouloir consommer ce vin \?([\s\S]*)$/, (m) => `Vuoi davvero consumare questo vino?${m[1]}`],
     [/^Aucun vin de votre cave ne porte le code-barres (.+)$/, (m) => `Nessun vino della tua cantina ha il codice a barre ${m[1]}`],

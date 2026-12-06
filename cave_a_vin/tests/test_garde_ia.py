@@ -37,7 +37,7 @@ class TestGardeIA(BaseTest):
             if chemin.startswith("/api/services/ai_task/generate_data"):
                 if json.loads(corps).get("task_name") == "Valeur d'un vin" and getattr(self, "valeur_auto", False):
                     self.valeurs.append(json.loads(corps))
-                    return 200, {"service_response": {"data": {"valeur": 25}}}
+                    return 200, {"service_response": {"data": {"probable": 25, "bas": 20, "haut": 30}}}
                 self.demandes.append(json.loads(corps))
                 reponse = self.reponses.pop(0) if self.reponses else {"garde_debut": 2024, "garde_apogee": 2027,
                                                                        "garde_fin": 2032, "justification": "Médoc classique.",
@@ -132,9 +132,9 @@ class TestGardeIA(BaseTest):
         self.assertFalse(planif.a_faire())  # rien avant un mois
         self.assertEqual(len(self.demandes), 2)  # le vin épuisé n'est pas estimé
         self.assertEqual([v["garde_source"] for v in self.appel("GET", "api/vins")], ["ia", "ia"])
-        # le vin sans valeur estimée la reçoit de l'IA ; une valeur existante n'est pas remplacée
-        self.assertEqual(len(self.valeurs), 1)
-        self.assertEqual({v["nom"]: v["valeur"] for v in self.appel("GET", "api/vins")}, {"A": 25, "B": 40})
+        # les valeurs jamais estimées par l'IA le sont (trois avis par vin) ; une valeur corrigée à la main ne l'est pas
+        self.assertEqual(len(self.valeurs), 6)
+        self.assertEqual({v["nom"]: v["valeur"] for v in self.appel("GET", "api/vins")}, {"A": 25, "B": 25})
         self.app.ecrire_reglage("ia_garde_derniere", (datetime.now() - timedelta(days=31)).isoformat())
         self.assertTrue(planif.a_faire())
         self.appel("PUT", "api/reglages", {"ia_garde_auto": "0"})
@@ -199,7 +199,7 @@ class TestGardeIA(BaseTest):
         a = self.creer(nom="A", valeur=15)
         b = self.creer(nom="B", valeur=40, quantite=0)  # épuisé : sa valeur est aussi réestimée
         self.appel("PUT", "api/reglages", {"devise": "DKK"})
-        self.reponses = [{"valeur": "110 DKK"}, {"valeur": 300}]
+        self.reponses = [{"probable": "110 DKK", "bas": 100, "haut": 120}] * 3 + [{"probable": 300, "bas": 250, "haut": 350}] * 3
         self.appel("POST", "api/ia/valeurs", {}, attendu=202)
         etat = {}
         for _ in range(50):
@@ -212,9 +212,40 @@ class TestGardeIA(BaseTest):
         consigne = self.demandes[0]["instructions"]
         self.assertIn("en DKK", consigne)
         self.assertNotIn("Prix :", consigne)  # l'ancien prix, dans une autre devise, ne doit pas orienter l'IA
-        self.assertIn("DKK", self.demandes[0]["structure"]["valeur"]["description"])
+        self.assertNotIn("payée", consigne)
         self.assertEqual(self.appel("GET", f"api/vins/{a['id']}")["valeur"], 110)
         self.assertEqual(self.appel("GET", f"api/vins/{b['id']}")["valeur"], 300)
+
+    def test_valeur_mediane_fourchette_et_saisie_a_la_main(self):
+        vin = self.creer(prix_achat=20)
+        # trois avis : l'écart isolé (900) est écarté par la médiane
+        self.reponses = [{"probable": 24, "bas": 20, "haut": 30}, {"probable": 900, "bas": 800, "haut": 1000},
+                         {"probable": 26, "bas": 22, "haut": 32}]
+        garde_ia.estimer_valeur_vin(self.app.db, self.app.reglages(), vin["id"])
+        v = self.appel("GET", f"api/vins/{vin['id']}")
+        self.assertEqual((v["valeur"], v["valeur_min"], v["valeur_max"], v["valeur_source"]), (26, 22, 32, "ia"))
+        self.assertIn("payée 20.00", self.demandes[0]["instructions"])  # le prix payé sert de repère
+        self.assertFalse(garde_ia.valeur_a_refaire(self.app.db, vin["id"]))  # estimée à l'instant
+        # corrigée à la main : plus jamais remplacée (ni fourchette)
+        self.appel("PUT", f"api/vins/{vin['id']}", {"valeur": 35}, attendu=200)
+        v = self.appel("GET", f"api/vins/{vin['id']}")
+        self.assertEqual((v["valeur"], v["valeur_min"], v["valeur_source"]), (35, None, "manuel"))
+        self.assertFalse(garde_ia.valeur_a_refaire(self.app.db, vin["id"]))
+        n = len(self.demandes)
+        garde_ia.estimer_valeur_vin(self.app.db, self.app.reglages(), vin["id"])
+        self.assertEqual((len(self.demandes), self.appel("GET", f"api/vins/{vin['id']}")["valeur"]), (n, 35))
+        # modifier un autre champ ne la rend pas « à la main » ; l'effacer la rend à l'IA
+        self.appel("PUT", f"api/vins/{vin['id']}", {"valeur": None}, attendu=200)
+        self.assertTrue(garde_ia.valeur_a_refaire(self.app.db, vin["id"]))
+        # estimation vieille de plus de trois mois : à refaire
+        self.reponses = [{"probable": 30, "bas": 25, "haut": 35}] * 3
+        garde_ia.estimer_valeur_vin(self.app.db, self.app.reglages(), vin["id"])
+        with self.app.db.transaction() as conn:
+            conn.execute("UPDATE vins SET valeur_date = ? WHERE id = ?",
+                         ((datetime.now() - timedelta(days=95)).isoformat(), vin["id"]))
+        self.assertEqual(self.app.planificateur.valeurs_a_refaire(), [vin["id"]])
+        stats = self.appel("GET", "api/stats")
+        self.assertEqual((stats["valeur"], stats["valeur_min"], stats["valeur_max"]), (60, 50, 70))
 
     def test_reestimation_valeur_invalide_garde_l_ancienne(self):
         vin = self.creer(valeur=15)
