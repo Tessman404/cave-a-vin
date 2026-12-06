@@ -1,5 +1,16 @@
 # Journal des modifications
 
+## 1.31.0
+
+- **Envies repensées** : la liste revient telle qu'avant. « Ajouter » ouvre directement l'appareil photo pour l'étiquette,
+  puis demande le verso ; chacune des deux photos peut être ignorée. L'IA remplit la fiche, à vérifier avant
+  d'enregistrer. Toucher une envie ouvre sa **fiche complète** : photos (verso derrière le bouton « retourner »),
+  domaine, appellation, millésime, prix estimé, notes… et un bouton **« Je l'ai acheté : ajouter à ma cave »** qui
+  reprend la fiche dans le formulaire d'ajout.
+- **Intégration 1.2.0 : adresse trouvée toute seule.** Avec le module complémentaire, l'adresse est déjà remplie à
+  l'ajout de l'intégration ; si l'adresse de Home Assistant est saisie par erreur, celle du module est essayée.
+- Le module est désormais préparé et testé automatiquement sur GitHub à chaque version.
+
 ## 1.30.0
 
 - **Vins prévus pour chaque casier (#26)** : dans le réglage d'une cave ou d'une étagère, on coche les vins prévus

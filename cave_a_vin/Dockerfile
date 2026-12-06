@@ -20,4 +20,4 @@ VOLUME ["/data"]
 HEALTHCHECK --interval=60s --timeout=5s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/api/health', timeout=4)" || exit 1
 CMD ["python", "-m", "app"]
 
-LABEL io.hass.type="addon" io.hass.name="Cave à vin"
+LABEL io.hass.type="addon" io.hass.name="Tessvine"

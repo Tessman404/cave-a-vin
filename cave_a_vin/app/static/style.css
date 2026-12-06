@@ -1027,23 +1027,12 @@ dialog .actions { justify-content: flex-end; margin-top: 22px; }
 
 /* envies */
 .envies .liste li .grandit.fait { text-decoration: line-through; opacity: .55; }
-.envie-photos { margin-bottom: 12px; }
-.envie-photos > p { margin: 0 0 8px; }
-.envie-photos .paire-vignettes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; max-width: 200px; }
-.envie-photos figure { margin: 0; text-align: center; }
-.envie-photos figcaption { font-size: .85em; margin-top: 2px; }
-.envie-photos .emplacement { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 3/4; border: 2px dashed var(--bord-fort); border-radius: 10px; overflow: hidden; cursor: pointer; box-sizing: border-box; }
-.envie-photos .emplacement:has(img) { border-style: solid; }
-.envie-photos .emplacement img { width: 100%; height: 100%; object-fit: cover; }
-.envie-photos .emplacement .vide { display: flex; flex-direction: column; align-items: center; gap: 4px; opacity: .7; padding: 6px; font-size: .85em; }
-.envie-photos .actions { margin-top: 8px; }
-.envie-photos #envie-etat:empty { display: none; }
 .envies .liste li { flex-wrap: nowrap; }
-.envies .liste li .grandit { min-width: 0; }
-.vignette-envie { flex: none; width: 42px; height: 56px; padding: 0; border: 1px solid var(--bord); border-radius: 6px; overflow: hidden; background: var(--surface-2); cursor: pointer; }
-.vignette-envie img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.photo-envie { width: min(340px, 100%); margin: 8px auto 0; }
-.photo-envie img { object-fit: contain; background: var(--surface-2); }
+.ligne-envie { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; color: inherit; text-decoration: none; }
+.ligne-envie .grandit { min-width: 0; display: flex; flex-direction: column; }
+.ligne-envie .chevron { font-size: 1.4em; opacity: .4; }
+.vignette-envie { flex: none; width: 42px; height: 56px; object-fit: cover; border-radius: 6px; border: 1px solid var(--bord); background: var(--surface-2); }
+.apercu-envie { display: block; max-height: 180px; max-width: 100%; margin: 0 auto 12px; border-radius: 10px; }
 
 /* fiche : contre-étiquette, au dos de la photo */
 .photo .face-verso { display: none; position: absolute; inset: 0; cursor: zoom-in; z-index: 1; }

@@ -489,8 +489,19 @@ class TestCave(BaseTest):
         sans = self.appel("POST", "api/envies", {"nom": "Sans photo"}, attendu=201)
         self.assertFalse(sans["a_photo"])
         self.appel("GET", f"api/envies/{sans['id']}/photo", attendu=404)
+        # fiche du vin gardée avec l'envie (champs inconnus ou vides ignorés), modifiable
+        f = self.appel("POST", "api/envies", {"nom": "Sancerre", "fiche": {"domaine": "Vacheron", "millesime": 2022,
+                                                                         "valeur": 32.5, "pirate": "x", "region": ""}}, attendu=201)
+        self.assertEqual(f["fiche"], {"domaine": "Vacheron", "millesime": 2022, "valeur": 32.5})
+        f = self.appel("PUT", f"api/envies/{f['id']}", {"fiche": {"couleur": "blanc"}}, attendu=200)
+        self.assertEqual(f["fiche"], {"couleur": "blanc"})
+        self.assertEqual(self.appel("PUT", f"api/envies/{f['id']}", {"fait": True})["fiche"], {"couleur": "blanc"})
+        # photos ajoutées ou changées après coup, l'ancienne est effacée
+        self.appel("PUT", f"api/envies/{sans['id']}/photo", {"image": PIXEL_PNG, "face": "verso"}, attendu=200)
+        self.appel("PUT", f"api/envies/{sans['id']}/photo", {"image": PIXEL_PNG, "face": "verso"}, attendu=200)
+        self.assertEqual(len(list(Path(self.tmp.name).rglob(f"envie-{sans['id']}-verso*"))), 1)
         self.appel("DELETE", f"api/envies/{e['id']}", attendu=200)
-        self.assertEqual([f for f in Path(self.tmp.name).rglob("envie-*")], [])
+        self.assertEqual([f for f in Path(self.tmp.name).rglob(f"envie-{e['id']}-*")], [])
 
     def test_import_export(self):
         self.creer_vin(nom="Vin ; avec point-virgule", quantite=3)

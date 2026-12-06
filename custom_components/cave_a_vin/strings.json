@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Add your wine cellar",
-        "description": "Address of the Tessvine app. With the add-on, use http://ADDON_HOSTNAME:8099 (add-on Info tab).",
+        "description": "Address of the Tessvine app. With the add-on, it is normally already filled in: just click Submit. Otherwise: http://ADDON_HOSTNAME:8099 (add-on Info tab), not Home Assistant's address.",
         "data": {
           "url": "Address",
           "api_key": "API key (if set)"

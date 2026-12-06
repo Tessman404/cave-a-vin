@@ -128,6 +128,9 @@ class Database:
         for nom in ("photo", "photo_verso"):
             if nom not in colonnes_envies:
                 self.conn.execute(f"ALTER TABLE envies ADD COLUMN {nom} TEXT")
+        # 1.31 : fiche du vin lue sur l'étiquette (domaine, appellation, millésime…), en JSON
+        if "fiche" not in colonnes_envies:
+            self.conn.execute("ALTER TABLE envies ADD COLUMN fiche TEXT NOT NULL DEFAULT ''")
         # 1.12 : de quoi annuler une sortie (bouteilles retirées et note effacée), avec l'heure de la sortie
         colonnes_mvt = {r[1] for r in self.conn.execute("PRAGMA table_info(mouvements)")}
         for nom, definition in (("annulation", "TEXT"), ("cree_le", "TEXT")):

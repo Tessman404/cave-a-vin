@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Aggiungi la tua cantina",
-        "description": "Indirizzo dell’app Tessvine. Con il componente aggiuntivo, usa http://NOME_HOST:8099 (scheda Informazioni del componente).",
+        "description": "Indirizzo dell’app Tessvine. Con il componente aggiuntivo è normalmente già compilato: basta cliccare su Invia. Altrimenti: http://NOME_HOST:8099 (scheda Informazioni del componente), non l’indirizzo di Home Assistant.",
         "data": {
           "url": "Indirizzo",
           "api_key": "Chiave API (se impostata)"

@@ -1076,9 +1076,26 @@ def supprimer_cave(db, cave_id):
 
 # --------------------------------------------------------------------------- envies (liste d'achats)
 
+# ce qu'une envie garde de la fiche du vin (lue sur l'étiquette par l'IA ou saisie)
+CHAMPS_FICHE_ENVIE = ("domaine", "appellation", "region", "pays", "millesime", "couleur", "cepages", "degre",
+                      "format", "valeur", "description")
+
+
+def _fiche_envie(valeur):
+    """Fiche d'une envie, nettoyée, en JSON (vide si rien)."""
+    if not isinstance(valeur, dict):
+        return ""
+    fiche = {k: valeur[k] for k in CHAMPS_FICHE_ENVIE if valeur.get(k) not in (None, "")}
+    return json.dumps(fiche, ensure_ascii=False) if fiche else ""
+
+
 def _envie_publique(e):
     """Envie telle que l'interface la voit : les noms de fichiers des photos restent sur le serveur."""
     e = dict(e)
+    try:
+        e["fiche"] = json.loads(e.get("fiche") or "{}")
+    except ValueError:
+        e["fiche"] = {}
     e["fait"] = bool(e["fait"])
     e["a_photo"] = bool(e.pop("photo", None))
     e["a_photo_verso"] = bool(e.pop("photo_verso", None))
@@ -1094,8 +1111,8 @@ def creer_envie(db, data):
     if not nom:
         raise ErreurAPI("Le nom est obligatoire")
     with db.transaction() as conn:
-        cur = conn.execute("INSERT INTO envies (nom, details, fait, created_at) VALUES (?, ?, 0, ?)",
-                           (nom, (data.get("details") or "").strip(), maintenant()))
+        cur = conn.execute("INSERT INTO envies (nom, details, fait, created_at, fiche) VALUES (?, ?, 0, ?, ?)",
+                           (nom, (data.get("details") or "").strip(), maintenant(), _fiche_envie(data.get("fiche"))))
     return _lire_envie(db, cur.lastrowid)
 
 
@@ -1126,6 +1143,8 @@ def modifier_envie(db, envie_id, data):
     with db.transaction() as conn:
         conn.execute("UPDATE envies SET nom = ?, details = ?, fait = ? WHERE id = ?",
                      (nom, (data.get("details", e["details"]) or "").strip(), int(fait), envie_id))
+        if "fiche" in data:
+            conn.execute("UPDATE envies SET fiche = ? WHERE id = ?", (_fiche_envie(data["fiche"]), envie_id))
     return _lire_envie(db, envie_id)
 
 

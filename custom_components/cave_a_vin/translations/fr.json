@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Ajouter votre cave à vin",
-        "description": "Adresse de l'application Tessvine. Avec le module complémentaire, utilisez http://NOM_DHOTE_DU_MODULE:8099 (onglet Info du module).",
+        "description": "Adresse de l'application Tessvine. Avec le module complémentaire, elle est normalement déjà remplie : cliquez simplement sur Valider. Sinon : http://NOM_DHOTE_DU_MODULE:8099 (onglet Info du module), et non l'adresse de Home Assistant.",
         "data": {
           "url": "Adresse",
           "api_key": "Clé d'API (si définie)"

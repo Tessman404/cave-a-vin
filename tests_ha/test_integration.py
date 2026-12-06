@@ -40,6 +40,18 @@ async def test_ajout_manuel(hass: HomeAssistant, cave_url: str) -> None:
     await hass.async_block_till_done()
 
 
+async def test_adresse_du_module_trouvee(hass: HomeAssistant, cave_url: str) -> None:
+    # l'adresse du module est pré-remplie, et rattrape une adresse de Home Assistant tapée par erreur
+    with patch("custom_components.cave_a_vin.config_flow.adresses_module", return_value=[cave_url]):
+        res = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        defaut = next(c for c in res["data_schema"].schema if str(c) == CONF_URL).default()
+        assert defaut == cave_url
+        res = await hass.config_entries.flow.async_configure(res["flow_id"], {CONF_URL: "http://127.0.0.1:1"})
+    assert res["type"] is FlowResultType.CREATE_ENTRY
+    assert res["data"][CONF_URL] == cave_url
+    await hass.async_block_till_done()
+
+
 async def test_decouverte_par_le_module(hass: HomeAssistant, cave_url: str) -> None:
     hote, port = cave_url.removeprefix("http://").split(":")
     info = HassioServiceInfo(config={"host": hote, "port": int(port), "api_key": ""}, name="Cave à vin",
@@ -98,3 +110,13 @@ async def test_dechargement(hass: HomeAssistant, cave_url: str) -> None:
     entry = await _installer(hass, cave_url)
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
+
+
+async def test_recherche_du_module(hass: HomeAssistant) -> None:
+    # vraie fonction (pas de remplacement) : sans superviseur, rien n'est trouvé ; avec, l'identifiant devient l'adresse
+    from custom_components.cave_a_vin.config_flow import adresses_module
+    assert adresses_module(hass) == []
+    with patch("homeassistant.helpers.hassio.is_hassio", return_value=True), \
+         patch("homeassistant.components.hassio.get_addons_info",
+               return_value={"a38a0593_cave_a_vin": {}, "core_mosquitto": {}}):
+        assert adresses_module(hass) == ["http://a38a0593-cave-a-vin:8099"]

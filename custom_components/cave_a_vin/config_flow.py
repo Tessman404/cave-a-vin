@@ -9,6 +9,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_URL
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
@@ -21,6 +22,30 @@ def _normaliser(url: str) -> str:
     if not url.startswith(("http://", "https://")):
         url = "http://" + url
     return url
+
+
+def adresses_module(hass: HomeAssistant) -> list[str]:
+    """Adresses possibles du module complémentaire Tessvine installé sur ce Home Assistant.
+
+    Le nom d'hôte d'un module est son identifiant (« a38a0593_cave_a_vin ») avec des tirets à la place des « _ ».
+    Il suffit donc de le trouver dans la liste des modules : l'utilisateur n'a plus à le chercher dans l'onglet Info.
+    """
+    try:
+        from homeassistant.components.hassio import get_addons_info
+        try:
+            from homeassistant.helpers.hassio import is_hassio
+        except ImportError:  # versions de Home Assistant d'avant 2024.12
+            from homeassistant.components.hassio import is_hassio
+    except ImportError:
+        return []
+    try:
+        if not is_hassio(hass):
+            return []
+        modules = get_addons_info(hass) or {}
+    except Exception:  # noqa: BLE001 : la recherche est un confort, jamais un blocage
+        return []
+    return [f"http://{slug.replace('_', '-')}:8099" for slug in modules
+            if slug == DOMAIN or slug.endswith("_" + DOMAIN)]
 
 
 class CaveConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -43,16 +68,25 @@ class CaveConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         erreurs: dict[str, str] = {}
+        trouvees = adresses_module(self.hass)
         if user_input is not None:
+            cle = user_input.get(CONF_API_KEY, "")
             url = _normaliser(user_input[CONF_URL])
-            await self.async_set_unique_id(url)
-            self._abort_if_unique_id_configured()
-            if not (erreur := await self._tester(url, user_input.get(CONF_API_KEY))):
-                return self.async_create_entry(
-                    title="Tessvine", data={CONF_URL: url, CONF_API_KEY: user_input.get(CONF_API_KEY, "")})
+            erreur = await self._tester(url, cle)
+            if erreur == "cannot_connect":
+                # adresse de Home Assistant tapée par erreur (homeassistant.local:8099…) : on essaie celle du module
+                for autre in trouvees:
+                    if autre != url and not await self._tester(autre, cle):
+                        url, erreur = autre, None
+                        break
+            if not erreur:
+                await self.async_set_unique_id(url)
+                self._abort_if_unique_id_configured()
+                return self.async_create_entry(title="Tessvine", data={CONF_URL: url, CONF_API_KEY: cle})
             erreurs["base"] = erreur
+        defaut = (user_input or {}).get(CONF_URL) or (trouvees[0] if trouvees else "http://")
         schema = vol.Schema({
-            vol.Required(CONF_URL, default=(user_input or {}).get(CONF_URL, "http://")): str,
+            vol.Required(CONF_URL, default=defaut): str,
             vol.Optional(CONF_API_KEY): str,
         })
         return self.async_show_form(step_id="user", data_schema=schema, errors=erreurs)

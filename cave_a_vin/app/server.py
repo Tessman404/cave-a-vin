@@ -547,6 +547,20 @@ def _creer_envie(app, req):
     return envie, 201
 
 
+@route("PUT", r"api/envies/(\d+)/photo")
+def _changer_photo_envie(app, req, envie_id):
+    """Ajoute ou remplace l'étiquette (ou le verso, avec "face": "verso") d'une envie."""
+    envie_id = int(envie_id)
+    data = req.json()
+    champ = "photo_verso" if data.get("face") == "verso" else "photo"
+    ancienne = cave.photos_envie(app.db, envie_id)[champ]
+    nom = _ecrire_jpeg(app, f"envie-{envie_id}{'-verso' if champ == 'photo_verso' else ''}", _decoder_image(data.get("image")))
+    with app.db.transaction() as conn:
+        conn.execute(f"UPDATE envies SET {champ} = ? WHERE id = ?", (nom, envie_id))
+    _effacer_photo(app, ancienne)
+    return cave.lire_envie(app.db, envie_id)
+
+
 @route("GET", r"api/envies/(\d+)/photo")
 def _photo_envie(app, req, envie_id):
     photos = cave.photos_envie(app.db, int(envie_id))
