@@ -10,6 +10,10 @@ const dateFr = (d) => d ? new Date(d.length === 10 ? d + "T12:00:00" : d).toLoca
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 const pluriel = (n, mot, motPluriel) => `${nombre(n)} ${n > 1 ? (motPluriel || mot + "s") : mot}`;
 const COULEURS_CSS = ["rouge", "blanc", "rose", "effervescent", "liquoreux", "autre"];
+const TYPES_BOISSON = { vin: "Vin", biere: "Bière", spiritueux: "Spiritueux" };
+const estBiere = (v) => v.type_boisson === "biere";
+const estSpiritueux = (v) => v.type_boisson === "spiritueux";
+const estVin = (v) => !estBiere(v) && !estSpiritueux(v);
 // signes typographiques (jamais d'émoji : ils s'affichent en couleur sur iPhone)
 const ICONES_STATUT = { trop_jeune: "◷", a_boire: "✓", apogee: "★", declin: "↘\uFE0E", urgent: "!", depasse: "✕", inconnu: "?" };
 
@@ -21,7 +25,8 @@ let serieADeplacer = [];  // les bouteilles suivantes du même vin, rangées à 
 let rangement = null;    // case du plan où ranger le vin en cours d'ajout : { cave_id, cave_nom, rangee, colonne }
 // le tri choisi dans « Mes vins » est mémorisé sur l'appareil
 const TRI_MEMO = (() => { try { return localStorage.getItem("tessvine-tri") || "nom"; } catch { return "nom"; } })();
-let filtresVins = { q: "", couleur: "", statut: "", cave_id: "", region: "", millesime: "", stock: "1", tri: TRI_MEMO };
+const FILTRES_VIDES = { q: "", type_boisson: "", couleur: "", statut: "", ddm: "", cave_id: "", region: "", millesime: "", stock: "1" };
+let filtresVins = { ...FILTRES_VIDES, tri: TRI_MEMO };
 
 /* ------------------------------------------------------------------ API */
 
@@ -81,6 +86,9 @@ function toast(message, erreur = false, duree, action) {
 
 const pastille = (couleur) => `<span class="pastille ${esc(couleur)}" title="${esc(REF.couleurs[couleur] || couleur)}"></span>`;
 const badgeStatut = (s) => `<span class="statut ${esc(s)}"><span aria-hidden="true">${ICONES_STATUT[s] || ""}</span>${esc(REF.statuts[s] || s)}</span>`;
+const badgeBiere = () => `<span class="statut type-biere">Bière</span>`;
+const badgeSpiritueux = () => `<span class="statut type-spiritueux">Spiritueux</span>`;
+const dateLimite = (v) => v.date_limite ? `<time datetime="${esc(v.date_limite)}">${esc(dateFr(v.date_limite))}</time>` : "";
 const etoiles = (n) => n == null ? "" : `<span class="etoiles" title="${n} / 5">${"★".repeat(Math.round(n))}${"☆".repeat(5 - Math.round(n))}</span>`;
 const titreVin = (v) => `${esc(v.nom)}${v.millesime ? " " + esc(v.millesime) : ""}`;
 // l'appellation d'abord : c'est elle qu'on cherche du regard (Fitou, Chablis…), le domaine ensuite
@@ -404,13 +412,27 @@ async function dialogueDeplacer(vin) {
   });
 }
 
+function champsLotBiere(creation = false) {
+  const reserve = creation ? ' data-boisson="biere"' : "";
+  return `<label${reserve}>Numéro de lot (facultatif)<input name="lot_biere"></label>
+    <label${reserve}>DDM du lot (facultative)<input type="date" name="ddm_lot"></label>
+    <p class="muted petit-texte large"${reserve}>Sans DDM de lot, la DDM de référence s’applique si elle est renseignée.</p>`;
+}
+
+function normaliserLotBiere(data) {
+  if ("lot_biere" in data) data.lot_biere = data.lot_biere.trim();
+  if ("ddm_lot" in data) data.ddm_lot = data.ddm_lot || null;
+}
+
 async function dialogueEntree(vin, apres) {
   const caves = await api("GET", "caves");
   const place = rangement;
-  dialogue(`<span class="surtitre">Ajouter des bouteilles</span><h2>${titreVin(vin)}</h2>
+  const biere = estBiere(vin);
+  dialogue(`<span class="surtitre">${biere ? "Ajouter un lot" : "Ajouter des bouteilles"}</span><h2>${titreVin(vin)}</h2>
     <div class="form">
       <label>Nombre de bouteilles<input type="number" name="quantite" min="1" max="500" value="1" required></label>
       <label>Raison<select name="raison">${options(REF.raisons_entree, "achat")}</select></label>
+      ${biere ? champsLotBiere() : ""}
       ${place ? `<p class="large" style="margin:0">Emplacement ${positionCase(place)} de <b>${esc(place.cave_nom)}</b> (les bouteilles suivantes dans les cases libres)</p>`
         : `<label>Ranger dans<select name="cave_id"><option value="">Non rangées</option>${caves.filter((c) => !c.parent_id).map((c) =>
         `<option value="${c.id}" data-libre="${c.capacite ? c.capacite - c.bouteilles : ""}">${esc(c.nom)}${c.capacite ? ` (${c.capacite - c.bouteilles} place(s) libre(s))` : ""}</option>`).join("")}</select></label>
@@ -424,6 +446,7 @@ async function dialogueEntree(vin, apres) {
     onSubmit: async (data) => {
       if (place) Object.assign(data, { cave_id: place.cave_id, rangee: place.rangee, colonne: place.colonne });
       else if (choixEntree) data.emplacements = choixEntree.valeur();
+      if (biere) normaliserLotBiere(data);
       await api("POST", `vins/${vin.id}/entree`, data);
       toast(place || data.emplacements?.length ? "Bouteilles rangées dans le plan" : "Bouteilles ajoutées");
       apres && apres();
@@ -437,21 +460,32 @@ async function dialogueEntree(vin, apres) {
 
 /* ------------------------------------------------------------------ pages */
 
-/** Le casier vivant : une alvéole par bouteille, colorée selon le vin. */
-/** Température et humidité de la cave dans le bandeau d'accueil (capteurs choisis dans les Réglages). */
-function climatBandeau(climat) {
+/** Température et humidité : aperçu global à l'accueil, mesures propres à la cave sur le plan. */
+function climatBandeau(climat, global = false) {
   if (!climat || !climat.configure) return "";
   const mesure = (m, unite, icone, titre) => {
     if (!m) return "";
     if (m.erreur) return `<div class="mesure-climat indisponible" title="${esc(m.erreur)}">${ic(icone)}<span><b>—</b><small>${titre} : capteur indisponible</small></span></div>`;
     const u = esc(m.unite || unite);
-    const ideal = `idéal ${m.min ?? "?"}–${m.max ?? "?"} ${u}`;
+    const ideal = `idéal ${esc(m.min ?? "?")}–${esc(m.max ?? "?")} ${u}`;
     return `<div class="mesure-climat${m.alerte ? " alerte" : ""}" title="${titre} de la cave · ${ideal}">${ic(icone)}<span><b>${nombre(m.valeur)}<i>${u}</i></b>
-      <small>${m.alerte ? `⚠ trop ${m.alerte === "haute" ? (unite === "%" ? "humide" : "chaude") : (unite === "%" ? "sèche" : "froide")} · ${ideal}` : ideal}</small></span></div>`;
+      ${global ? "" : `<small>${titre}</small>`}<small>${m.alerte ? `⚠ trop ${m.alerte === "haute" ? (unite === "%" ? "humide" : "chaude") : (unite === "%" ? "sèche" : "froide")} · ${ideal}` : ideal}</small></span></div>`;
   };
-  return `<a class="climat-bandeau" href="#/reglages" aria-label="Climat de la cave">${mesure(climat.temperature, "°C", "thermometre", "Température")}${mesure(climat.humidite, "%", "goutte", "Humidité")}</a>`;
+  const mesures = `${mesure(climat.temperature, "°C", "thermometre", "Température")}${mesure(climat.humidite, "%", "goutte", "Humidité")}`;
+  return global
+    ? `<a class="climat-bandeau" href="#/reglages" aria-label="Climat par défaut">${mesures}</a>`
+    : `<div class="climat-bandeau">${mesures}</div>`;
 }
 
+function choixCapteur(capteurs, nom, type, selection) {
+  const liste = capteurs.filter((c) => c.type === type);
+  if (!liste.length) return `<input name="${nom}" value="${esc(selection)}" placeholder="sensor.cave_${type === "temperature" ? "temperature" : "humidite"}">`;
+  return `<select name="${nom}"><option value="">— Aucun —</option>${liste.map((c) =>
+    `<option value="${esc(c.entity_id)}"${c.entity_id === selection ? " selected" : ""} translate="no">${esc(c.nom)} (${esc(c.etat)} ${esc(c.unite)})</option>`).join("")}
+    ${selection && !liste.some((c) => c.entity_id === selection) ? `<option selected value="${esc(selection)}" translate="no">${esc(selection)}</option>` : ""}</select>`;
+}
+
+/** Le casier vivant : une alvéole par bouteille, colorée selon le vin. */
 function casierVivant(s, climat) {
   const MAX = 96;
   const pastilles = [];
@@ -469,7 +503,7 @@ function casierVivant(s, climat) {
       <span class="surtitre">${esc(REF.nom_cave || "Tessvine")}</span>
       <div class="total">${nombre(s.bouteilles)}</div>
       <div class="sous-total">${s.bouteilles > 1 ? "bouteilles dans votre cave" : "bouteille dans votre cave"}</div>
-      ${climatBandeau(climat)}
+      ${climat?.configure ? `<p class="climat-defaut">Climat par défaut</p>${climatBandeau(climat, true)}` : ""}
       <div class="chiffres">
         <div><strong>${nombre(s.references)}</strong><span>${s.references > 1 ? "références" : "référence"}</span></div>
         <div title="${s.valeur_max > s.valeur_min ? `Entre ${euros(s.valeur_min)} et ${euros(s.valeur_max)} selon le marché` : "Valeur de marché indicative, estimée par l'IA"}"><strong>${euros(s.valeur)}</strong><span>valeur estimée</span></div>
@@ -572,6 +606,20 @@ function feuillePlus() {
   $("[data-retour-ha]")?.addEventListener("click", (e) => { $("#dialogue").close(); allerVersHomeAssistant(e); });
 }
 
+function carteDDMBieres(s) {
+  if (!s.bieres || !s.ddm_bieres) return "";
+  const d = s.ddm_bieres;
+  const raccourci = (filtre, texte, n) => `<a class="bouton petit" href="#/vins" data-filtre-ddm="${filtre}">${esc(I18N.t(texte))} · ${n}</a>`;
+  return `<section class="carte"><div class="titre-carte"><h2>Bières à surveiller</h2></div>
+    <div class="actions">${raccourci("proche", "DDM dans les 30 jours", d.proches)}
+    ${raccourci("depassee", "DDM dépassée", d.depassees)}${raccourci("sans_date", "Sans DDM", d.sans_date)}</div>
+    ${d.a_surveiller.length ? `<ul class="liste">${d.a_surveiller.map((b) => `<li>
+      <div class="grandit"><a class="titre tronque" href="#/vins/${esc(b.id)}">${esc(b.nom)}</a>
+      <div class="muted petit-texte">${esc([b.domaine, b.style_biere].filter(Boolean).join(" · "))}</div></div>
+      <span${b.depassee ? ' class="alerte"' : ""}>${dateLimite(b)}</span><span class="qte">×${b.stock}</span></li>`).join("")}</ul>
+      ${raccourci("a_surveiller", "Voir toutes les bières à surveiller", d.proches + d.depassees)}` : ""}</section>`;
+}
+
 async function pageAccueil(main) {
   const [s, climat] = await Promise.all([api("GET", "stats"), api("GET", "ha/climat").catch(() => null)]);
   if (!s.references) {
@@ -612,6 +660,7 @@ async function pageAccueil(main) {
         ${s.a_boire.length > 8 ? `<a href="#/vins" data-filtre-statut="declin,apogee,a_boire">Voir les ${s.a_boire.length}</a>` : ""}</div>
         ${s.a_boire.length ? `<ul class="liste">${s.a_boire.slice(0, 8).map(ligneVin).join("")}</ul>` : `<p class="muted">Aucun vin dans sa fenêtre de dégustation.</p>`}</div>
     </div>
+    ${carteDDMBieres(s)}
     ${occasions.length ? `<div class="carte occasions"><div class="titre-carte"><h2>Réservés pour une occasion</h2></div><ul class="liste">${occasions.map((v) => `<li>
       <span class="mini-bouteille">${bouteilleSVG(v, "silhouette")}</span>
       <div class="grandit"><a class="titre tronque" href="#/vins/${v.id}" style="display:block">${titreVin(v)}</a>
@@ -620,6 +669,9 @@ async function pageAccueil(main) {
     <p class="lien-stats"><a href="#/stats">${ic("stats")} Voir les statistiques de la cave</a></p>
   `;
   $("#sortie-scan", main).onclick = sortirParCodeBarres;
+  $$("[data-filtre-ddm]", main).forEach((a) => a.addEventListener("click", () => {
+    filtresVins = { ...FILTRES_VIDES, type_boisson: "biere", ddm: a.dataset.filtreDdm, tri: "date_limite" };
+  }));
   $$("[data-filtre-change]", main).forEach((b) => (b.onclick = async () => {
     if (!await confirmer("Filtre à charbon remplacé aujourd'hui ? Le prochain rappel est calculé à partir de cette date.", "Filtre remplacé")) return;
     try { await api("POST", `caves/${b.dataset.filtreChange}/filtre`, {}); toast("Filtre remplacé : rappel reprogrammé"); route(); }
@@ -629,13 +681,13 @@ async function pageAccueil(main) {
   const choisirVin = $("#choisir-vin", main);
   if (choisirVin) choisirVin.onclick = () => dialogueCandidats(+choisirVin.dataset.cave, +choisirVin.dataset.casier);
   $$("[data-filtre-statut]", main).forEach((a) => a.addEventListener("click", () => {
-    filtresVins = { ...filtresVins, statut: a.dataset.filtreStatut, stock: "1" };
+    filtresVins = { ...filtresVins, type_boisson: "vin", statut: a.dataset.filtreStatut, stock: "1" };
   }));
 }
 
 /** Lien d'une statistique vers « Mes vins » filtré (attribut data-filtre). */
 const versVins = (filtre) => `role="link" tabindex="0" data-filtre='${esc(JSON.stringify(filtre))}'`;
-const FILTRES_VIDES = { q: "", couleur: "", statut: "", cave_id: "", region: "", millesime: "", stock: "1" };
+
 
 async function pageStats(main) {
   const [s, enCave] = await Promise.all([api("GET", "stats"), api("GET", "vins?stock=1")]);
@@ -720,55 +772,91 @@ async function pageStats(main) {
 async function pageVins(main) {
   const caves = await api("GET", "caves");
   const statuts = { ...REF.statuts, "urgent,depasse": "⚠ À boire vite ou dépassés", "declin,apogee,a_boire": "✓ Prêts à boire" };
+  const tris = { nom: "Tri : nom", millesime: "Tri : millésime", region: "Tri : région", garde: "Tri : à boire en premier", stock: "Tri : quantité", valeur: "Tri : valeur", recent: "Tri : derniers ajouts", date_limite: "Tri : durabilité minimale" };
+  const trisVin = ["garde", "millesime"];
+  const ddms = { a_surveiller: "Bières à surveiller", proche: "DDM dans les 30 jours", depassee: "DDM dépassée", sans_date: "Sans DDM" };
   const puceCouleur = (k, libelle) => `<button type="button" class="puce${filtresVins.couleur === k ? " actif" : ""}" data-couleur="${esc(k)}" aria-pressed="${filtresVins.couleur === k}">${k ? pastille(k) : ""}${esc(libelle)}</button>`;
   main.innerHTML = `
-    ${enTete("Collection", "Mes vins", `<button class="bouton" id="sortie-scan">${ic("code-barres")} Sortir par code-barres</button><a class="bouton primaire" href="#/ajouter">${ic("plus")} Ajouter un vin</a>`)}
+    ${enTete("Collection", "Vins, bières et spiritueux", `<button class="bouton" id="scan-reference">${ic("code-barres")} Scanner le code-barres</button><a class="bouton primaire" href="#/ajouter">${ic("plus")} Ajouter une référence</a>`)}
     <div class="barre-filtres">
     <div class="filtres">
-      <label class="recherche">${ic("recherche")}<input type="search" name="q" placeholder="Nom, domaine, appellation, cépage, millésime…" value="${esc(filtresVins.q)}" aria-label="Rechercher"></label>
+      <label class="recherche">${ic("recherche")}<input type="search" name="q" placeholder="Nom, producteur, code-barres…" value="${esc(filtresVins.q)}" aria-label="Rechercher"></label>
+      <select name="type_boisson" aria-label="Type de boisson">${options({ vin: "Vins", biere: "Bières", spiritueux: "Spiritueux" }, filtresVins.type_boisson, "Toutes les boissons")}</select>
       <select name="statut" aria-label="Garde">${options(statuts, filtresVins.statut, "Toutes gardes")}</select>
+      <select name="ddm" aria-label="Durabilité minimale" hidden>${options(ddms, filtresVins.ddm, "Toutes les DDM")}</select>
       <select name="cave_id" aria-label="Cave">${options(Object.fromEntries(caves.filter((c) => !c.parent_id).map((c) => [c.id, c.nom])), filtresVins.cave_id, "Toutes caves")}</select>
       <select name="stock" aria-label="Stock">${options({ 1: "En cave", 0: "Épuisés", all: "Tous" }, filtresVins.stock)}</select>
-      <select name="tri" aria-label="Tri">${options({ nom: "Tri : nom", millesime: "Tri : millésime", region: "Tri : région", garde: "Tri : à boire en premier", stock: "Tri : quantité", valeur: "Tri : valeur", recent: "Tri : derniers ajouts" }, filtresVins.tri)}</select>
+      <select name="tri" aria-label="Tri"></select>
     </div>
     <div class="puces" id="puces-couleur" role="group" aria-label="Couleur">${puceCouleur("", "Toutes")}${Object.entries(REF.couleurs).map(([k, l]) => puceCouleur(k, l)).join("")}</div>
     </div>
     <p class="petit-texte" id="compte"></p>
     <div id="resultats" class="vins"></div>`;
-  $("#sortie-scan", main).onclick = sortirParCodeBarres;
+  $("#scan-reference", main).onclick = scannerReference;
+  const gardeSelect = $("select[name=statut]", main);
+  const ddmSelect = $("select[name=ddm]", main);
+  const triSelect = $("select[name=tri]", main);
+  const pucesCouleur = $("#puces-couleur", main);
+  const liste = $("#resultats", main);
+  const compte = $("#compte", main);
+  let requete = 0;
+  let typeAffiche;
   const charger = async () => {
-    const qs = new URLSearchParams(Object.entries(filtresVins).filter(([, v]) => v !== "")).toString();
+    const numero = ++requete;
+    const actifs = { ...filtresVins };
+    const biere = estBiere(actifs);
+    const vin = estVin(actifs);
+    if (!vin) {
+      actifs.couleur = actifs.statut = actifs.millesime = "";
+      if (trisVin.includes(actifs.tri)) actifs.tri = "nom";
+    }
+    if (!biere) {
+      actifs.ddm = "";
+      if (actifs.tri === "date_limite") actifs.tri = "nom";
+    }
+    if (typeAffiche !== actifs.type_boisson) {
+      typeAffiche = actifs.type_boisson;
+      pucesCouleur.hidden = gardeSelect.hidden = gardeSelect.disabled = !vin;
+      ddmSelect.hidden = ddmSelect.disabled = !biere;
+      triSelect.innerHTML = options(Object.fromEntries(Object.entries(tris).filter(([k]) => (vin || !trisVin.includes(k)) && (biere || k !== "date_limite"))), actifs.tri);
+    }
+    const qs = new URLSearchParams(Object.entries(actifs).filter(([, v]) => v !== "")).toString();
     const vins = await api("GET", "vins?" + qs);
+    if (numero !== requete || liste.isConnected === false) return;
     const total = vins.reduce((n, v) => n + v.stock, 0);
-    const filtre = filtresVins.q || filtresVins.couleur || filtresVins.statut || filtresVins.cave_id || filtresVins.region || filtresVins.millesime || filtresVins.stock !== "1";
-    const statutsTexte = (filtresVins.statut || "").split(",").filter(Boolean).map((k) => (REF.statuts[k] || k).toLowerCase()).join(" ou ");
-    const precis = [filtresVins.q && `« ${filtresVins.q} »`, filtresVins.couleur && (REF.couleurs[filtresVins.couleur] || "").toLowerCase(),
-      statutsTexte, filtresVins.region && `région ${filtresVins.region}`,
-      filtresVins.millesime && (filtresVins.millesime === "—" ? "sans millésime" : `millésime ${filtresVins.millesime}`),
-      filtresVins.cave_id && `cave ${(caves.find((c) => String(c.id) === String(filtresVins.cave_id)) || {}).nom || ""}`,
-      filtresVins.stock === "0" ? "épuisés" : filtresVins.stock === "all" ? "en cave et épuisés" : ""].filter(Boolean).join(", ");
-    $("#compte", main).innerHTML = `${pluriel(vins.length, "référence")} · ${pluriel(total, "bouteille")}${filtre
-      ? ` <span class="filtre-actif">${precis ? esc(precis) : "filtre actif"}</span> <button type="button" class="bouton petit" id="sans-filtre">Tout afficher</button>` : ""}`;
+    const statutsTexte = actifs.statut.split(",").filter(Boolean).map((k) => (REF.statuts[k] || k).toLowerCase()).join(" ou ");
+    const precis = [TYPES_BOISSON[actifs.type_boisson] && I18N.t(TYPES_BOISSON[actifs.type_boisson]),
+      actifs.q && `« ${actifs.q} »`, actifs.couleur && (REF.couleurs[actifs.couleur] || "").toLowerCase(),
+      statutsTexte, actifs.ddm && I18N.t(ddms[actifs.ddm]), actifs.region && `région ${actifs.region}`,
+      actifs.millesime && (actifs.millesime === "—" ? "sans millésime" : `millésime ${actifs.millesime}`),
+      actifs.cave_id && `cave ${(caves.find((c) => String(c.id) === String(actifs.cave_id)) || {}).nom || ""}`,
+      actifs.stock === "0" ? "épuisés" : actifs.stock === "all" ? "en cave et épuisés" : ""].filter(Boolean).join(", ");
+    compte.innerHTML = `${pluriel(vins.length, "référence")} · ${pluriel(total, "bouteille")}${precis
+      ? ` <span class="filtre-actif">${esc(precis)}</span> <button type="button" class="bouton petit" id="sans-filtre">Tout afficher</button>` : ""}`;
     const sansFiltre = $("#sans-filtre", main);
     if (sansFiltre) sansFiltre.onclick = () => {
       filtresVins = { ...filtresVins, ...FILTRES_VIDES };
       route();
     };
-    $("#resultats", main).innerHTML = vins.length ? vins.map((v) => {
-      const details = [v.appellation ? v.domaine : "", v.region, v.cepages].filter(Boolean);
+    liste.innerHTML = vins.length ? vins.map((v) => {
+      const biere = estBiere(v);
+      const spiritueux = estSpiritueux(v);
+      const vin = estVin(v);
+      const accroche = vin ? (v.appellation || v.domaine) : v.domaine;
+      const details = (spiritueux ? [v.categorie_spiritueux, v.pays] : biere ? [v.style_biere, v.region] : [v.appellation ? v.domaine : "", v.region, v.cepages]).filter(Boolean);
       const garde = v.garde_debut || v.garde_fin ? `${v.garde_debut || "…"} – ${v.garde_fin || "…"}` : "";
       return `
       <a class="carte vin${v.stock ? "" : " epuise"}" href="#/vins/${v.id}">
         <div class="vignette">${vignetteVin(v, "mini")}</div>
         <div class="infos">
-          ${v.appellation || (!v.appellation && v.domaine) ? `<span class="appellation tronque">${esc(v.appellation || v.domaine)}</span>` : ""}
+          ${accroche ? `<span class="appellation tronque">${esc(accroche)}</span>` : ""}
           <span class="nom">${v.favori ? `<span class="coeur" aria-label="Favori">♥</span>` : ""}${titreVin(v)}</span>
-          <span class="details tronque"><span class="pastille ${esc(v.couleur)}"></span> <span>${esc(REF.couleurs[v.couleur] || "")}</span>${details.length ? " · " + esc([...new Set(details)].join(" · ")) : ""}</span>
-          <span class="pied">${badgeStatut(v.statut)}${garde ? `<span class="garde" title="Fenêtre de dégustation">${garde}</span>` : ""}</span></div>
+          <span class="details tronque">${!vin ? esc(details.join(" · ")) : `<span class="pastille ${esc(v.couleur)}"></span> <span>${esc(REF.couleurs[v.couleur] || "")}</span>${details.length ? " · " + esc([...new Set(details)].join(" · ")) : ""}`}</span>
+          <span class="pied">${spiritueux ? badgeSpiritueux() : biere ? `${badgeBiere()}${v.date_limite ? `<span class="garde" title="À consommer de préférence avant le">${dateLimite(v)}</span>` : ""}` : `${badgeStatut(v.statut)}${garde ? `<span class="garde" title="Fenêtre de dégustation">${garde}</span>` : ""}`}</span></div>
         <div class="stock chiffre">${v.stock}<small>${v.stock > 1 ? "bouteilles" : "bouteille"}</small></div>
         ${v.stock ? `<span class="localiser" role="button" tabindex="0" data-localiser="${v.id}" aria-label="Localiser ${esc(v.nom)} dans la cave" title="Localiser dans la cave">${ICONE_LOCALISER}</span>` : ""}
       </a>`;
-    }).join("") : `<div class="vide" style="grid-column:1/-1"><span class="surtitre">Aucun résultat</span>Aucun vin ne correspond à ces critères.</div>`;
+    }).join("") : `<div class="vide" style="grid-column:1/-1"><span class="surtitre">Aucun résultat</span>${biere ? "Aucune bière ne correspond à ces critères." : actifs.type_boisson === "vin" ? "Aucun vin ne correspond à ces critères." : "Aucune référence ne correspond à ces critères."}</div>`;
   };
   const surLocaliser = (e) => {
     const cible = e.target.closest("[data-localiser]");
@@ -829,18 +917,104 @@ function origineGarde(v) {
   return html ? `<p class="petit-texte origine-garde">${html}</p>` : "";
 }
 
+const ml = (volume) => `${nombre(volume)} ml`;
+
+function suiviSpiritueux(v, emplacement) {
+  if (!v.bouteilles.length) return "";
+  return `<section class="suivi-spiritueux" id="suivi-spiritueux" aria-labelledby="titre-suivi">
+    <h2 id="titre-suivi">Ouverture et service</h2>
+    <ul class="liste">${v.bouteilles.map((b, i) => {
+      const nom = `${I18N.t("Bouteille")} ${i + 1}`;
+      const reste = b.volume_restant_ml ?? (b.date_ouverture ? null : v.contenance_ml);
+      const position = emplacement(b).replace("\u0001", " · ");
+      const action = !b.date_ouverture ? "ouvrir" : reste > 0 ? "servir" : "";
+      const bouton = (cle, texte, classe = "") => `<button type="button" class="bouton ${classe}" aria-label="${esc(`${I18N.t(texte)} · ${nom}`)}" data-${cle}="${esc(b.id)}">${texte}</button>`;
+      return `<li class="suivi-bouteille"><div><strong translate="no">${esc(nom)}</strong> <span class="muted petit-texte">${position}</span>
+        <div class="petit-texte">${b.date_ouverture ? `<span>Ouverte le</span> <time datetime="${esc(b.date_ouverture)}">${esc(dateFr(b.date_ouverture))}</time>` : "<span>Fermée</span>"}
+          ${reste == null ? "" : ` · <strong>${ml(reste)}</strong> <span>restants</span>`}</div></div>
+        <div class="suivi-actions">${action === "ouvrir" ? bouton(action, "Ouvrir") : action === "servir" ? bouton(action, "Servir", "primaire") : ""}
+          ${bouton("sortir", "Sortir du stock", "petit")}</div></li>`;
+    }).join("")}</ul></section>`;
+}
+
+function activerSuiviSpiritueux(zone, v, recharger) {
+  let mutationEnCours = false;
+  const actualiser = () => { if (zone.isConnected !== false) return recharger(); };
+  zone.addEventListener("click", async (e) => {
+    const bouton = e.target.closest("button[data-ouvrir], button[data-servir], button[data-sortir]");
+    if (!bouton || bouton.disabled || mutationEnCours) return;
+    const { ouvrir, servir, sortir } = bouton.dataset;
+    const b = v.bouteilles.find((b) => String(b.id) === (ouvrir ?? servir ?? sortir));
+    if (!b) return;
+    if (sortir !== undefined) {
+      try { await dialogueSortie(v, b.id, actualiser); }
+      catch (err) { toast(err.message, true); }
+    } else if (ouvrir !== undefined && !b.date_ouverture) {
+      bouton.disabled = mutationEnCours = true;
+      try {
+        await api("POST", `bouteilles/${b.id}/ouvrir`, {});
+        toast("Bouteille ouverte");
+        await actualiser();
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        bouton.disabled = mutationEnCours = false;
+      }
+    } else if (servir !== undefined && b.date_ouverture && b.volume_restant_ml > 0) {
+      const reste = b.volume_restant_ml;
+      dialogue(`<h2>Servir un verre</h2><p>${esc(v.nom)} · ${ml(reste)} <span>restants</span></p>
+        <div class="form"><label>Volume à servir (ml)<input name="volume_ml" type="number" min="1" max="${esc(reste)}" step="1" inputmode="numeric" value="${Math.min(30, reste)}" required autofocus></label></div>
+        <p class="muted petit-texte">La bouteille reste en stock, même vide.</p>
+        <div class="actions"><button type="submit" class="bouton primaire">Servir</button><button type="button" class="bouton" data-fermer>Annuler</button></div>`, {
+        onSubmit: async ({ volume_ml }) => {
+          const volume = Number(volume_ml);
+          if (!Number.isSafeInteger(volume) || volume < 1 || volume > reste) throw new Error(I18N.t("Saisissez un nombre entier de ml dans la limite du volume restant."));
+          if (mutationEnCours) return;
+          mutationEnCours = true;
+          try {
+            await api("POST", `bouteilles/${b.id}/servir`, { volume_ml: volume });
+            toast("Service enregistré");
+            await actualiser();
+          } finally { mutationEnCours = false; }
+        },
+      });
+    }
+  });
+}
+
+function lotsBiere(v) {
+  const lots = new Map();
+  for (const b of v.bouteilles) {
+    const numero = b.lot_biere?.trim() || "";
+    const ddm = b.ddm_lot || v.date_limite || "";
+    const cle = JSON.stringify([numero, ddm]);
+    if (!lots.has(cle)) lots.set(cle, { numero, ddm, quantite: 0 });
+    lots.get(cle).quantite++;
+  }
+  const lignes = [...lots.values()].sort((a, b) => (a.ddm || "9999").localeCompare(b.ddm || "9999")
+    || a.numero.localeCompare(b.numero, I18N.locale));
+  return `<section class="carte" id="lots-biere" aria-labelledby="titre-lots-biere">
+    <h2 id="titre-lots-biere">Lots de bière en stock</h2>
+    <p class="muted petit-texte">Première version du suivi des lots : le choix d’un lot à la sortie n’est pas encore disponible.</p>
+    ${lignes.length ? `<ul class="liste">${lignes.map(({ numero, ddm, quantite }) => `<li class="emplacement-ligne">
+      <div class="grandit">${numero ? `<strong translate="no">${esc(numero)}</strong>` : "<strong>Sans numéro de lot</strong>"}
+        <div class="muted petit-texte">${ddm ? `<span>À consommer de préférence avant le</span> <time datetime="${esc(ddm)}">${esc(dateFr(ddm))}</time>` : "Sans DDM"}</div></div>
+      <span class="qte">×${nombre(quantite)}</span></li>`).join("")}</ul>` : `<p class="muted">Plus aucune bouteille en cave.</p>`}
+  </section>`;
+}
+
 async function pageVin(main, id) {
   const v = await api("GET", `vins/${id}`);
+  const biere = estBiere(v);
+  const spiritueux = estSpiritueux(v);
+  const vin = estVin(v);
   const recharger = () => route();
   const prop = (titre, valeur) => valeur || valeur === 0 ? `<div><dt>${titre}</dt><dd>${valeur}</dd></div>` : "";
   const emplacement = (b) => b.cave_id ? `${esc(b.casier || b.cave_nom)}${b.rangee ? `\u0001${positionCase(b)}` : " · en vrac"}` : "Hors cave · non rangée";
   const groupes = {};
   v.bouteilles.forEach((b) => { const k = emplacement(b); groupes[k] = groupes[k] || { b, n: 0 }; groupes[k].n++; });
-  const surtitre = [v.appellation, v.region, v.pays !== "France" ? v.pays : ""].filter(Boolean);
-  main.innerHTML = `
-    ${lienRetour("#/vins", "Mes vins")}
-    <div class="fiche">
-      <div>
+  const surtitre = [vin ? v.appellation : "", v.region, v.pays !== "France" ? v.pays : ""].filter(Boolean);
+  const visuel = `<div class="fiche-visuel">
         <div class="photo${v.a_photo ? "" : " scene"}" id="cadre-photo">${v.a_photo ? `<img src="${urlPhoto(v)}" alt="Étiquette de ${esc(v.nom)}" id="photo-vin" title="Agrandir">` : bouteilleSVG(v, "grand")}
           ${v.a_photo_verso ? `<img src="${urlVerso(v)}" alt="Contre-étiquette de ${esc(v.nom)}" class="face-verso" id="photo-verso-vin" title="Agrandir" loading="lazy">
             <button type="button" class="retourner" id="retourner" aria-label="Retourner la bouteille" title="Voir le verso">${ic("retourner")}</button>` : ""}</div>
@@ -855,47 +1029,54 @@ async function pageVin(main, id) {
         ${v.a_photo_verso ? `<div class="actions" id="actions-verso" hidden>
           <label class="bouton petit">${ic("camera")} Changer le verso<input type="file" accept="image/*" capture="environment" hidden data-verso></label>
           <button class="bouton petit discret" id="suppr-verso">Retirer le verso</button></div>` : ""}
-      </div>
+      </div>`;
+  main.innerHTML = `
+    ${lienRetour("#/vins", "Collection")}
+    <div class="fiche${spiritueux ? " fiche-spiritueux" : ""}">
+      ${spiritueux ? "" : visuel}
       <div class="grille">
         <div class="carte">
           <div class="fiche-tete">
             <div style="min-width:0;flex:1">
               ${surtitre.length ? `<span class="surtitre">${esc([...new Set(surtitre)].join(" · "))}</span>` : ""}
-              <h1>${v.favori ? `<span style="color:var(--accent-lien);font-size:.7em;vertical-align:.15em" aria-label="Favori">♥</span> ` : ""}${esc(v.nom)}${v.millesime ? ` <span class="millesime">${esc(v.millesime)}</span>` : ""}</h1>
+              <h1>${v.favori ? `<span style="color:var(--accent-lien);font-size:.7em;vertical-align:.15em" aria-label="Favori">♥</span> ` : ""}${esc(v.nom)}${vin && v.millesime ? ` <span class="millesime">${esc(v.millesime)}</span>` : ""}</h1>
               ${v.domaine ? `<div class="sous-titre">${esc(v.domaine)}</div>` : ""}
               ${v.note_perso ? `<p class="note-perso" role="note">${ic("epingle")} ${esc(v.note_perso)}${v.note_date ? ` · ${dateFr(v.note_date)}` : ""}</p>` : ""}
-              <div class="etiquettes">${pastille(v.couleur)} ${esc(v.couleur_label)} ${badgeStatut(v.statut)} ${v.note_moyenne != null ? etoiles(v.note_moyenne) : ""}</div></div>
+              <div class="etiquettes">${spiritueux ? badgeSpiritueux() : biere ? badgeBiere() : `${pastille(v.couleur)} ${esc(v.couleur_label)} ${badgeStatut(v.statut)}`} ${v.note_moyenne != null ? etoiles(v.note_moyenne) : ""}</div></div>
             <div class="compteur" title="Bouteilles en cave">
-              <button class="bouton rond" id="moins" ${v.stock ? "" : "disabled"} aria-label="Sortir une bouteille">−</button>
+              ${spiritueux ? "" : `<button class="bouton rond" id="moins" ${v.stock ? "" : "disabled"} aria-label="Sortir une bouteille">−</button>`}
               <div class="valeur" aria-label="bouteilles en cave">${v.stock}</div>
-              <button class="bouton rond" id="plus" aria-label="Ajouter une bouteille">+</button>
+              <button class="bouton rond" id="plus" aria-label="${biere ? "Ajouter un lot" : "Ajouter une bouteille"}">+</button>
             </div>
           </div>
-          ${frise(v, REF.annee)}
-          ${origineGarde(v)}
+          ${vin ? frise(v, REF.annee) + origineGarde(v) : ""}
+          ${spiritueux ? suiviSpiritueux(v, emplacement) : ""}
           <div class="actions actions-vin">
-            <button class="bouton primaire" id="sortir" ${v.stock ? "" : "disabled"}>${ic("soir")} Déguster / sortir</button>
+            ${spiritueux ? "" : `<button class="bouton primaire" id="sortir" ${v.stock ? "" : "disabled"}>${ic("soir")} Déguster / sortir</button>`}
             <button class="bouton" id="deplacer" ${v.stock ? "" : "disabled"}>${ic("deplacer")} Déplacer</button>
             ${v.bouteilles.some((b) => b.cave_id) ? `<button class="bouton" id="localiser">${ICONE_LOCALISER} Localiser</button>` : ""}
-            <button class="bouton" id="entrer">${ic("entree")} Ajouter des bouteilles</button>
+            <button class="bouton" id="entrer">${ic("entree")} ${biere ? "Ajouter un lot" : "Ajouter des bouteilles"}</button>
             <a class="bouton" href="#/vins/${v.id}/modifier">${ic("crayon")} Modifier</a>
-            <button class="bouton" id="garde-ia">${ic("etincelle")} Garde par l'IA</button>
+            ${vin ? `<button class="bouton" id="garde-ia">${ic("etincelle")} Garde par l'IA</button>` : ""}
             <button class="bouton" id="favori">${ic(v.favori ? "coeur-plein" : "envies")} ${v.favori ? "Favori" : "Ajouter aux favoris"}</button>
             <button class="bouton danger" id="supprimer">${ic("poubelle")} Supprimer</button>
           </div>
         </div>
         <div class="carte"><h2>Caractéristiques</h2><dl class="proprietes">
-          ${prop("Appellation", esc(v.appellation))}${prop("Région", esc(v.region))}${prop("Pays", esc(v.pays))}
-          ${prop("Cépages", esc(v.cepages))}${prop("Format", esc(v.format))}${prop("Degré", v.degre != null ? v.degre + " %" : "")}
-          ${prop("Prix d'achat", v.prix_achat != null ? euros(v.prix_achat) : "")}${prop("Valeur estimée", v.valeur != null ? `${euros(v.valeur)}${v.valeur_min != null && v.valeur_max != null && v.valeur_max > v.valeur_min
+          ${spiritueux ? prop("Distillerie", esc(v.domaine)) + prop("Catégorie de spiritueux", esc(v.categorie_spiritueux)) + prop("Contenance", v.contenance_ml ? ml(v.contenance_ml) : "")
+            : biere ? prop("Brasserie", esc(v.domaine)) + prop("Style de bière", esc(v.style_biere)) + prop("DDM de référence", dateLimite(v))
+            : prop("Appellation", esc(v.appellation)) + prop("Cépages", esc(v.cepages))}
+          ${prop("Région", esc(v.region))}${prop("Pays", esc(v.pays))}
+          ${spiritueux ? "" : prop("Format", esc(v.format))}${prop("Degré", v.degre != null ? v.degre + " %" : "")}
+          ${prop("Prix d'achat", v.prix_achat != null ? euros(v.prix_achat) : "")}${vin ? prop("Valeur estimée", v.valeur != null ? `${euros(v.valeur)}${v.valeur_min != null && v.valeur_max != null && v.valeur_max > v.valeur_min
             ? ` <span class="muted petit-texte">(${euros(v.valeur_min)} à ${euros(v.valeur_max)})</span>` : ""}${v.valeur_source === "manuel"
-            ? ` <span class="muted petit-texte">· saisie à la main</span>` : ""}` : "")}
+            ? ` <span class="muted petit-texte">· saisie à la main</span>` : ""}` : "") : ""}
           ${prop("Fournisseur", esc(v.fournisseur))}
-          ${prop("À boire", v.garde_debut || v.garde_fin ? `${v.garde_debut || "?"} → ${v.garde_fin || "?"}` : "")}
-          ${prop("Apogée", v.garde_apogee)}
+          ${vin ? prop("À boire", v.garde_debut || v.garde_fin ? `${v.garde_debut || "?"} → ${v.garde_fin || "?"}` : "") + prop("Apogée", v.garde_apogee) : ""}
         </dl>
         ${v.accords ? `<h3 style="margin-top:20px">Accords</h3><p>${esc(v.accords)}</p>` : ""}
         ${v.notes ? `<h3 style="margin-top:20px">Notes</h3><p style="white-space:pre-line">${esc(v.notes)}</p>` : ""}</div>
+        ${biere ? lotsBiere(v) : ""}
         <div class="carte"><div class="titre-carte"><h2>Emplacements</h2></div>
           ${v.bouteilles.length ? `<ul class="liste">${Object.entries(groupes).map(([k, g]) => `<li class="emplacement-ligne">${g.b.rangee ? `<span class="position">${positionCase(g.b)}</span>` : `<span class="position" style="opacity:.5">—</span>`}<span class="grandit">${g.b.cave_id ? `<a href="#/caves/${g.b.cave_id}?vin=${v.id}">${k.split("\u0001")[0]}</a>` : k}</span><span class="qte">×${g.n}</span></li>`).join("")}</ul>`
             : `<p class="muted">Plus aucune bouteille en cave.</p>`}</div>
@@ -905,10 +1086,11 @@ async function pageVin(main, id) {
             <td style="white-space:nowrap"><span class="signe ${m.type}" aria-hidden="true">${m.type === "entree" ? "+" : "−"}</span>${m.quantite} ${esc(I18N.t((m.type === "entree" ? REF.raisons_entree : REF.raisons_sortie)[m.raison] || m.raison))}</td>
             <td>${celluleNote(m)}</td><td>${esc(m.commentaire)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="muted">Aucun mouvement.</p>`}</div>
       </div>
+      ${spiritueux ? visuel : ""}
     </div>`;
-  $("#moins", main).onclick = () => dialogueSortie(v, null, recharger);
+  if (spiritueux && v.bouteilles.length) activerSuiviSpiritueux($("#suivi-spiritueux", main), v, recharger);
+  if (!spiritueux) $("#moins", main).onclick = $("#sortir", main).onclick = () => dialogueSortie(v, null, recharger);
   if ($(".sans-vin", main)) activerNoter($(".sans-vin", main), () => v.mouvements, recharger);
-  $("#sortir", main).onclick = () => dialogueSortie(v, null, recharger);
   $("#deplacer", main).onclick = () => dialogueDeplacer(v).catch((err) => toast(err.message, true));
   $("#plus", main).onclick = () => dialogueEntree(v, recharger);
   $("#entrer", main).onclick = () => dialogueEntree(v, recharger);
@@ -932,7 +1114,7 @@ async function pageVin(main, id) {
   $("#supprimer", main).onclick = async () => {
     if (await confirmer(`Supprimer définitivement « ${v.nom} » et ses ${v.stock} bouteille(s) ? L'historique des dégustations est conservé.`, "Supprimer")) {
       await api("DELETE", `vins/${v.id}`);
-      toast("Vin supprimé");
+      toast(spiritueux ? "Spiritueux supprimé" : biere ? "Bière supprimée" : "Vin supprimé");
       location.hash = "#/vins";
     }
   };
@@ -1006,38 +1188,89 @@ function anneeAchat(v) {
   return String(dates[0] || v.created_at || "").slice(0, 4);
 }
 
-async function pageFormulaire(main, id) {
-  const defaut = { couleur: "rouge", pays: "France", format: "75 cl", ...(ajout?.champs || {}), code_barre: ajout?.code_barre || ajout?.champs?.code_barre || "" };
+function donneesBoisson(data, avant) {
+  // Un changement de type en édition doit aussi effacer les champs de l'ancien type.
+  const sansGarde = { couleur: "autre", appellation: "", cepages: "", millesime: "",
+    garde_debut: "", garde_apogee: "", garde_fin: "", garde_source: "" };
+  const sansBiere = { style_biere: "", date_limite: "" };
+  if (estSpiritueux(data)) {
+    const contenance = Number(data.contenance_ml);
+    if (!Number.isSafeInteger(contenance) || contenance < 1) throw new Error(I18N.t("Saisissez une contenance entière supérieure à 0 ml."));
+    return { ...data, ...sansGarde, ...sansBiere, contenance_ml: contenance,
+      categorie_spiritueux: (data.categorie_spiritueux || "").trim() };
+  }
+  const sansSpiritueux = avant && estSpiritueux(avant) ? { contenance_ml: null, categorie_spiritueux: "" } : {};
+  if (estBiere(data)) return { ...data, ...sansGarde, ...sansSpiritueux };
+  return { ...data, type_boisson: "vin", ...sansBiere, ...sansSpiritueux };
+}
+
+function champsAjoutAssisté(champs, resultat) {
+  const local = resultat?.local;
+  const catalogue = resultat?.externe?.vin;
+  const typeIA = champs.type_boisson;
+  const typeCatalogue = catalogue?.type_boisson;
+  const type = local?.type_boisson || (typeIA && typeCatalogue && typeIA !== typeCatalogue ? null : typeIA || typeCatalogue);
+  const suite = { ...champs };
+  if (Object.hasOwn(TYPES_BOISSON, type)) suite.type_boisson = type;
+  else delete suite.type_boisson;
+  if (type === "vin") {
+    const millesime = local?.millesime ?? champs.millesime ?? catalogue?.millesime;
+    if (millesime != null) suite.millesime = millesime;
+  } else if (type || resultat) delete suite.millesime;
+  if (type === "spiritueux" && suite.contenance_ml == null) {
+    const format = suite.format || local?.format || catalogue?.format || "";
+    const mesure = /^(\d+(?:[.,]\d+)?)\s*(ml|cl|l)$/i.exec(format.trim());
+    if (mesure) {
+      const ml = Number(mesure[1].replace(",", ".")) * { ml: 1, cl: 10, l: 1000 }[mesure[2].toLowerCase()];
+      const arrondi = Math.round(ml);
+      if (arrondi > 0 && Number.isSafeInteger(arrondi) && Math.abs(ml - arrondi) < 1e-8) suite.contenance_ml = arrondi;
+    }
+  }
+  return suite;
+}
+
+async function pageFormulaire(main, id, params = "") {
+  const type = new URLSearchParams(params).get("type_boisson");
+  const defaut = { couleur: "rouge", pays: "France", ...champsAjoutAssisté(ajout?.champs || {}),
+    ...(Object.hasOwn(TYPES_BOISSON, type) ? { type_boisson: type } : {}), code_barre: ajout?.code_barre || ajout?.champs?.code_barre || "" };
   const [v, caves] = await Promise.all([id ? api("GET", `vins/${id}`) : Promise.resolve(defaut), api("GET", "caves")]);
   const brouillon = !id && ajout?.brouillon ? ajout : null;
   const a = REF.autocompletion;
-  const champ = (nom, libelle, attrs = "") => `<label>${libelle}<input name="${nom}" value="${esc(v[nom])}" ${attrs}></label>`;
+  const champ = (nom, libelle, attrs = "", reserve = "") => `<label${reserve ? ` data-boisson="${reserve}"` : ""}>${libelle}<input name="${nom}" value="${esc(v[nom])}" ${attrs}></label>`;
   main.innerHTML = `
-    ${lienRetour(id ? `#/vins/${id}` : "#/vins", id ? "Fiche du vin" : "Mes vins")}
-    <div class="carte formulaire-vin"><span class="surtitre">${id ? esc(v.nom) : "Nouvelle référence"}</span><h1>${id ? "Modifier le vin" : "Ajouter un vin"}</h1>
+    ${lienRetour(id ? `#/vins/${id}` : "#/vins", id ? (estSpiritueux(v) ? "Fiche du spiritueux" : estBiere(v) ? "Fiche de la bière" : "Fiche du vin") : "Collection")}
+    <div class="carte formulaire-vin"><span class="surtitre">${id ? esc(v.nom) : "Nouvelle référence"}</span><h1 id="titre-formulaire"></h1>
     ${!id && ajout?.source ? `<p class="muted">${{ off: "Fiche pré-remplie depuis Open Food Facts", ia: "Fiche pré-remplie par l'IA à partir de l'étiquette", photo: "Complétez la fiche de la bouteille photographiée", envie: "Fiche reprise de votre envie" }[ajout.source] || ""} : vérifiez et complétez.</p>` : ""}
     ${brouillon ? `<div class="apercu-ajout"><img id="apercu" src="${avecCle(`api/brouillons/${brouillon.brouillon}/image?fond=${brouillon.fond || ""}&cadrage=${brouillon.cadrage || ""}`)}" alt="Photo de la bouteille">
       ${CAPACITES.detourage ? `<button class="bouton petit" type="button" id="fond-ajout">${ic("palette")} Changer de fond</button>` : ""}</div>` : ""}
     <form class="form" id="formulaire" autocomplete="off">
       <fieldset><legend>Identité</legend>
-        ${champ("nom", "Nom de la cuvée *", 'required placeholder="Château Margaux, Clos des Mouches…"')}
-        ${champ("domaine", "Domaine / producteur", 'list="l-domaines"')}
-        ${champ("appellation", "Appellation", 'list="l-appellations"')}
+        <label>Type de boisson<select name="type_boisson" required>${options(TYPES_BOISSON,
+          !id && ajout && !Object.hasOwn(TYPES_BOISSON, v.type_boisson) ? "" : estVin(v) ? "vin" : v.type_boisson,
+          !id && ajout ? "Type à confirmer" : undefined)}</select></label>
+        ${champ("nom", '<span id="libelle-nom"></span>', 'required')}
+        ${champ("domaine", '<span id="libelle-domaine"></span>', 'list="l-domaines"')}
+        ${champ("style_biere", "Style de bière", 'placeholder="IPA, stout, pils…"', "biere")}
+        ${champ("date_limite", "DDM de référence", 'type="date"', "biere")}
+        ${champ("categorie_spiritueux", "Catégorie de spiritueux", 'placeholder="Whisky, rhum, gin…"', "spiritueux")}
+        ${champ("contenance_ml", "Contenance (ml) *", 'type="number" inputmode="numeric" min="1" step="1" required', "spiritueux")}
+        ${champ("appellation", "Appellation", 'list="l-appellations"', "vin")}
         ${champ("region", "Région", 'list="l-regions"')}
         ${champ("pays", "Pays", 'list="l-pays"')}
-        <label>Couleur<select name="couleur">${options(REF.couleurs, v.couleur)}</select></label>
-        ${champ("millesime", "Millésime", `type="number" min="1800" max="${REF.annee + 1}" placeholder="Non millésimé"`)}
-        ${champ("cepages", "Cépages", 'list="l-cepages" placeholder="Merlot, Cabernet franc"')}
-        ${champ("format", "Format", 'list="l-formats"')}
+        <label data-boisson="vin">Couleur<select name="couleur">${options(REF.couleurs, v.couleur)}</select></label>
+        ${champ("millesime", "Millésime", `type="number" min="1800" max="${REF.annee + 1}" placeholder="Non millésimé"`, "vin")}
+        ${champ("cepages", "Cépages", 'list="l-cepages" placeholder="Merlot, Cabernet franc"', "vin")}
+        ${champ("format", "Format", 'list="l-formats"', "vin biere")}
         ${champ("degre", "Degré (%)", 'type="number" step="0.1" min="0" max="25"')}
         ${champ("code_barre", "Code-barres", 'inputmode="numeric" placeholder="Rempli par le scan"')}
+        <div data-boisson="biere spiritueux" style="align-self:end"><button class="bouton" type="button" id="scanner-formulaire">${ic("code-barres")} Scanner le code-barres</button></div>
       </fieldset>
       <fieldset><legend>Achat & valeur</legend>
         ${champ("prix_achat", `Prix d'achat (par bouteille)<small class="muted" translate="no"> ${I18N.devise}</small>`, 'type="number" step="0.01" min="0"')}
         ${champ("valeur", `Valeur actuelle estimée<small class="muted" translate="no"> ${I18N.devise}</small>`, 'type="number" step="0.01" min="0"')}
         ${champ("fournisseur", "Fournisseur / caviste", 'list="l-fournisseurs"')}
       </fieldset>
-      <fieldset><legend>Garde</legend>
+      <fieldset data-boisson="vin"><legend>Garde</legend>
         ${champ("garde_debut", "À boire à partir de", 'type="number" min="1800" max="2200"')}
         ${champ("garde_apogee", "Apogée", 'type="number" min="1800" max="2200"')}
         ${champ("garde_fin", "À boire avant (fin)", 'type="number" min="1800" max="2200"')}
@@ -1053,8 +1286,9 @@ async function pageFormulaire(main, id) {
         : `<label>Ranger dans<select name="cave_id"><option value="">Non rangées</option>${caves.filter((c) => !c.parent_id).map((c) => `<option value="${c.id}" data-libre="${c.capacite ? c.capacite - c.bouteilles : ""}">${esc(c.nom)}${c.capacite ? ` (${c.capacite - c.bouteilles} place(s) libre(s))` : ""}</option>`).join("")}</select></label>
           <div class="large choix-emplacements"></div>`}
         <label>Raison<select name="raison">${options(REF.raisons_entree, "achat")}</select></label>
+        ${champsLotBiere(true)}
       </fieldset>`}
-      <label class="large">Accords mets & vins<input name="accords" value="${esc(v.accords)}" placeholder="Agneau, fromages affinés…"></label>
+      <label class="large"><span id="libelle-accords"></span><input name="accords" value="${esc(v.accords)}" placeholder="Agneau, fromages affinés…"></label>
       <label class="large">Note personnelle<input name="note_perso" maxlength="200" value="${esc(v.note_perso || "")}" placeholder="À boire pour un anniversaire…"></label>
       <label>Date de l'occasion (facultatif)<input type="date" name="note_date" value="${esc(v.note_date || "")}"></label>
       <p class="muted petit-texte" style="margin:0;align-self:end">Avec une date, Home Assistant vous le rappelle 7 jours avant.</p>
@@ -1066,8 +1300,37 @@ async function pageFormulaire(main, id) {
     ${datalist("l-domaines", a.domaines)}${datalist("l-appellations", a.appellations)}${datalist("l-regions", [...new Set([...a.regions, "Alsace", "Beaujolais", "Bordeaux", "Bourgogne", "Champagne", "Jura", "Languedoc", "Loire", "Provence", "Rhône", "Roussillon", "Savoie", "Sud-Ouest", "Corse"])].sort())}
     ${datalist("l-pays", [...new Set([...a.pays, "France", "Italie", "Espagne", "Portugal", "Allemagne", "Suisse", "États-Unis", "Argentine", "Chili", "Afrique du Sud", "Australie", "Nouvelle-Zélande"])])}
     ${datalist("l-cepages", a.cepages)}${datalist("l-fournisseurs", a.fournisseurs)}
-    ${datalist("l-formats", [...new Set(["37,5 cl", "50 cl", "75 cl", "Magnum 1,5 L", "Jéroboam 3 L", "Clavelin 62 cl", ...a.formats])])}`;
+    ${datalist("l-formats", [...new Set(["33 cl", "37,5 cl", "44 cl", "50 cl", "75 cl", "Magnum 1,5 L", "Jéroboam 3 L", "Clavelin 62 cl", ...a.formats])])}`;
   const form = $("#formulaire", main);
+  const formatDefaut = () => ({ biere: "33 cl", spiritueux: "", vin: "75 cl" }[form.type_boisson.value] || "");
+  const ajusterType = () => {
+    const biere = form.type_boisson.value === "biere";
+    const spiritueux = form.type_boisson.value === "spiritueux";
+    $$('[data-boisson]', form).forEach((el) => {
+      const masque = !el.dataset.boisson.split(" ").includes(form.type_boisson.value);
+      el.hidden = masque;
+      $$("input, select, button", el).forEach((champ) => { champ.disabled = masque; });
+    });
+    $("#titre-formulaire", main).textContent = id ? (spiritueux ? "Modifier le spiritueux" : biere ? "Modifier la bière" : "Modifier le vin")
+      : (spiritueux ? "Ajouter un spiritueux" : biere ? "Ajouter une bière" : "Ajouter un vin");
+    $("#libelle-nom", form).textContent = spiritueux ? "Nom du spiritueux *" : biere ? "Nom de la bière *" : "Nom de la cuvée *";
+    $("#libelle-domaine", form).textContent = spiritueux ? "Distillerie" : biere ? "Brasserie" : "Domaine / producteur";
+    $("#libelle-accords", form).textContent = spiritueux ? "Accords" : biere ? "Accords mets & bières" : "Accords mets & vins";
+    form.nom.placeholder = biere || spiritueux ? "" : "Château Margaux, Clos des Mouches…";
+    form.degre.max = biere || spiritueux ? "100" : "25";
+  };
+  if (!id && !form.format.value) form.format.value = formatDefaut();
+  let formatPersonnalise = !!v.format || !!id;
+  form.format.addEventListener("input", () => { formatPersonnalise = true; });
+  form.type_boisson.addEventListener("change", () => {
+    if (!formatPersonnalise) form.format.value = formatDefaut();
+    ajusterType();
+  });
+  ajusterType();
+  $("#scanner-formulaire", main).onclick = async () => {
+    const code = await scanner();
+    if (code) form.code_barre.value = code;
+  };
   $("#estimer", main).onclick = async () => {
     const qs = new URLSearchParams({ couleur: form.couleur.value, millesime: form.millesime.value, region: form.region.value,
       appellation: form.appellation.value, prix_achat: form.prix_achat.value, valeur: form.valeur.value,
@@ -1090,22 +1353,30 @@ async function pageFormulaire(main, id) {
     $("#apercu", main).src = avecCle(`api/brouillons/${brouillon.brouillon}/image?fond=${choix}&cadrage=${cadrage}`);
   }, avecCle(`api/brouillons/${brouillon.brouillon}/image`), brouillon.cadrage);
   // fiche pré-remplie sans garde : on propose tout de suite une estimation
-  if (!id && ajout?.champs && !v.garde_fin) $("#estimer", main).click();
+  if (!id && form.type_boisson.value === "vin" && ajout?.champs && !v.garde_fin) $("#estimer", main).click();
   const zoneChoix = $(".choix-emplacements", form);
   const choixForm = zoneChoix ? selecteurEmplacements($("select[name=cave_id]", form), zoneChoix,
-    { quantite: () => form.quantite.value, couleur: () => form.couleur?.value }) : null;
-  if (choixForm) form.quantite.addEventListener("input", choixForm.rafraichir);
+    { quantite: () => form.quantite.value, couleur: () => form.type_boisson.value === "vin" ? form.couleur.value : "autre" }) : null;
+  if (choixForm) {
+    form.quantite.addEventListener("input", choixForm.rafraichir);
+    form.type_boisson.addEventListener("change", choixForm.rafraichir);
+  }
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const data = Object.fromEntries(new FormData(form));
-    data.favori = !!data.favori;
-    if (choixForm) data.emplacements = choixForm.valeur();
-    if (brouillon) data.photo = { brouillon: brouillon.brouillon, fond: brouillon.fond || "", cadrage: brouillon.cadrage || "", verso: brouillon.verso || "" };
     try {
+      if (!id && ajout && !form.type_boisson.value) throw new Error(I18N.t("Type à confirmer"));
+      const data = donneesBoisson(Object.fromEntries(new FormData(form)), id ? v : null);
+      if (!id && estBiere(data)) normaliserLotBiere(data);
+      data.favori = !!data.favori;
+      if (choixForm) data.emplacements = choixForm.valeur();
+      if (brouillon) data.photo = { brouillon: brouillon.brouillon, fond: brouillon.fond || "", cadrage: brouillon.cadrage || "" };
       const vin = id ? await api("PUT", `vins/${id}`, data) : await api("POST", "vins", data);
       ajout = null;
       REF = await api("GET", "referentiel");
-      toast(id ? "Modifications enregistrées" : rangement ? "Vin ajouté et rangé dans le plan" : "Vin ajouté à la cave");
+      toast(id ? "Modifications enregistrées" : estSpiritueux(data)
+        ? (rangement ? "Spiritueux ajouté et rangé dans le plan" : "Spiritueux ajouté à la cave") : estBiere(data)
+        ? (rangement ? "Bière ajoutée et rangée dans le plan" : "Bière ajoutée à la cave")
+        : (rangement ? "Vin ajouté et rangé dans le plan" : "Vin ajouté à la cave"));
       if (id) location.hash = `#/vins/${vin.id}`; else apresAjout(vin.id);
     } catch (err) { toast(err.message, true); }
   };
@@ -1528,7 +1799,8 @@ function photoGuidee(mode = "face") {
 async function pageAjouter(main) {
   CAPACITES = await api("GET", "capacites");
   main.innerHTML = `
-    ${enTete("Nouvelle référence", "Ajouter un vin")}
+    ${enTete("Nouvelle référence", "Ajouter une référence", `<button class="bouton" id="scan-reference">${ic("code-barres")} Scanner le code-barres</button>
+      <a class="bouton" href="#/vins/nouveau?type_boisson=spiritueux">${ic("plus")} Ajouter un spiritueux</a>`)}
     ${rangement ? `<div class="carte bandeau-rangement">${ic("epingle")} La bouteille sera rangée dans <b>${esc(rangement.cave_nom)}</b>, emplacement ${positionCase(rangement)}.
       <button class="bouton petit" id="annuler-rangement">Ne pas la ranger</button></div>` : ""}
     <div class="tuiles-ajout">
@@ -1538,12 +1810,15 @@ async function pageAjouter(main) {
       <a class="carte tuile-ajout" href="#/ajouter" id="t-galerie"><span class="icone">${ic("camera")}</span><b>Choisir 2 photos (étiquette + verso)</b>
         <span class="muted">Une photo pour l'étiquette, une pour le verso (facultatif), puis une seule lecture</span></a>
       <a class="carte tuile-ajout secondaire" href="#/vins/nouveau" id="t-main"><span class="icone">${ic("crayon")}</span><b>Saisir à la main</b><span class="muted">Formulaire complet</span></a>
+      <a class="carte tuile-ajout secondaire" href="#/vins/nouveau?type_boisson=biere" id="t-biere"><span class="icone">${ic("crayon")}</span><b>Ajouter une bière</b><span class="muted">Formulaire complet</span></a>
     </div>
     ${avertissementAndroid()}
     <div id="resultat"></div>`;
   ajout = null;
   const resultat = $("#resultat", main);
+  $("#scan-reference", main).onclick = scannerReference;
   $("#t-main", main).onclick = () => { ajout = null; };
+  $("#t-biere", main).onclick = () => { ajout = null; };
   const annulerRangement = $("#annuler-rangement", main);
   if (annulerRangement) annulerRangement.onclick = () => { rangement = null; route(); };
   const montrer = () => resultat.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1618,7 +1893,7 @@ async function pageAjouter(main) {
       .then((r) => {
         ajout.champs = { ...r.champs, ...ajout.champs };
         ajout.source = "ia";
-        const libelles = { nom: "nom", domaine: "domaine", appellation: "appellation", region: "région", couleur: "couleur",
+        const libelles = { type_boisson: "type de boisson", nom: "nom", domaine: "domaine", appellation: "appellation", region: "région", couleur: "couleur",
           millesime: "millésime", cepages: "cépages", degre: "degré", valeur: "valeur", accords: "accords", notes: "description" };
         const trouves = Object.keys(libelles).filter((k) => r.champs[k] != null && r.champs[k] !== "");
         const manquants = Object.keys(libelles).filter((k) => !trouves.includes(k));
@@ -1637,10 +1912,11 @@ async function pageAjouter(main) {
       if (!codeVerso) etape("e-verso", `✓ Verso reçu, code-barres ${code} (lu par l'IA)`);
       try {
         const r = await api("GET", "scan/" + encodeURIComponent(code));
+        ajout.champs = champsAjoutAssisté(ajout.champs, r);
         if (r.local) {
           const v = r.local;
-          $("#e-existe", resultat).innerHTML = `<div class="carte nouveau-vin-case"><b>Ce vin est déjà dans votre cave : ${titreVin(v)}</b>
-            <p class="muted petit-texte">${pluriel(v.stock, "bouteille")}. Ajoutez plutôt des bouteilles à ce vin.</p>
+          $("#e-existe", resultat).innerHTML = `<div class="carte nouveau-vin-case"><b><span>Déjà dans votre cave</span> : ${estSpiritueux(v) ? badgeSpiritueux() : estBiere(v) ? badgeBiere() : ""} ${titreVin(v)}</b>
+            <p class="muted petit-texte">${pluriel(v.stock, "bouteille")}. <span>Ajoutez plutôt des bouteilles à cette référence.</span></p>
             <div class="actions"><button class="bouton primaire" id="e-entree">${ic("entree")} Ajouter des bouteilles</button><a class="bouton" href="#/vins/${v.id}">Voir la fiche</a></div></div>`;
           $("#e-entree", resultat).onclick = () => dialogueEntree(v, () => apresAjout(v.id));
         }
@@ -1731,16 +2007,60 @@ async function localiser(vinId) {
 }
 const ICONE_LOCALISER = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>`;
 
-/** Sortir une bouteille en scannant son code-barres. */
-async function sortirParCodeBarres() {
+async function referenceParCodeBarres() {
+  try {
+    const code = await scanner();
+    if (!code) return null;
+    const { local } = await api("GET", "scan/" + encodeURIComponent(code));
+    if (!local) toast(`Aucune référence de votre cave ne porte le code-barres ${code}`, true, 6000);
+    return local;
+  } catch (err) { toast(err.message, true); return null; }
+}
+
+/** Un scan neutre : aucune entrée ou sortie avant un choix puis la validation du dialogue dédié. */
+async function scannerReference() {
   const code = await scanner();
   if (!code) return;
-  let r;
-  try { r = await api("GET", "scan/" + encodeURIComponent(code)); }
-  catch (err) { return toast(err.message, true); }
-  if (!r.local) return toast(`Aucun vin de votre cave ne porte le code-barres ${code}`, true, 6000);
-  if (!r.local.stock) return toast(`${r.local.nom} : plus aucune bouteille en cave`, true, 6000);
-  dialogueSortie(r.local, null, () => { location.hash = `#/vins/${r.local.id}`; route(); });
+  let resultat;
+  try { resultat = await api("GET", `scan/${encodeURIComponent(code)}`); }
+  catch (err) { toast(err.message, true); return; }
+  const v = resultat.local;
+  if (!v) {
+    const catalogue = resultat.externe?.vin;
+    const titre = catalogue?.nom || I18N.t("Aucune référence dans votre cave");
+    const d = dialogue(`<h2>${esc(titre)}</h2><p>${esc(code)}</p>
+      <div class="actions"><button type="button" class="bouton primaire" id="scan-creer">${esc(I18N.t("Créer une fiche"))}</button></div>`);
+    $("#scan-creer", d).onclick = () => {
+      d.close();
+      ajout = { champs: catalogue || {}, code_barre: code, source: catalogue ? "off" : "" };
+      location.hash = "#/vins/nouveau";
+    };
+    return;
+  }
+  const d = dialogue(`<span class="surtitre">Déjà dans votre cave</span><h2>${titreVin(v)}</h2>
+    <p><span>En cave</span> : ${nombre(v.stock)}</p>
+    <div class="actions"><a class="bouton primaire" href="#/vins/${esc(v.id)}">Voir la fiche</a>
+      <button type="button" class="bouton" id="scan-entree">${ic("entree")} Ajouter des bouteilles</button>
+      ${v.stock ? `<button type="button" class="bouton" id="scan-sortie">${ic("soir")} Sortir du stock</button>` : ""}</div>`);
+  const choisir = (action) => async () => {
+    d.close();
+    try { await action(); } catch (err) { toast(err.message, true); }
+  };
+  $("#scan-entree", d).onclick = choisir(() => dialogueEntree(v, () => apresAjout(v.id)));
+  const sortie = $("#scan-sortie", d);
+  if (sortie) sortie.onclick = choisir(() => {
+    if (estSpiritueux(v)) { location.hash = `#/vins/${v.id}`; return; }
+    return dialogueSortie(v, null, () => { location.hash = `#/vins/${v.id}`; });
+  });
+}
+
+/** Sortir une bouteille en scannant son code-barres, depuis le raccourci de sortie. */
+async function sortirParCodeBarres() {
+  const v = await referenceParCodeBarres();
+  if (!v) return;
+  if (!v.stock) return toast(`${v.nom} : plus aucune bouteille en cave`, true, 6000);
+  if (estSpiritueux(v)) { location.hash = `#/vins/${v.id}`; return; }
+  dialogueSortie(v, null, () => { location.hash = `#/vins/${v.id}`; route(); });
 }
 
 /** Après un ajout : retour au plan si la bouteille vient d'y être rangée, sinon à la fiche. */
@@ -2108,8 +2428,10 @@ const GROUPES_GARDE = [
 const ZOOMS = [34, 40, 46, 52, 58, 66, 76, 88];
 
 async function pageCaves(main, id, params) {
+  const hashPlan = location.hash;
   rangement = null;  // retour au plan : on abandonne un rangement commencé
   const toutes = await api("GET", "caves");
+  if (location.hash !== hashPlan) return;
   const caves = toutes.filter((c) => !c.parent_id);
   if (!id && caves.length) { location.replace(`#/caves/${caves[0].id}${params ? "?" + params : ""}`); return; }
   const onglets = caves.length > 1 ? `<nav class="onglets" aria-label="Caves">${caves.map((c) => `<a href="#/caves/${c.id}" class="${c.id === id ? "actif" : ""}">${esc(c.nom)} <span class="muted">${c.bouteilles}</span></a>`).join("")}</nav>` : "";
@@ -2120,6 +2442,7 @@ async function pageCaves(main, id, params) {
     return;
   }
   const [c, aRanger] = await Promise.all([api("GET", `caves/${id}`), api("GET", "bouteilles/non-rangees")]);
+  if (location.hash !== hashPlan) return;
   if (c.parent_id) { location.replace(`#/caves/${c.parent_id}${params ? "?" + params : ""}`); return; }  // lien vers une étagère
   const casiers = [c, ...c.etageres];
   const toutesBouteilles = casiers.flatMap((x) => x.bouteilles);
@@ -2195,6 +2518,7 @@ async function pageCaves(main, id, params) {
   let bandeau = "";
   if (surligne) {
     const vin = await api("GET", `vins/${surligne}`).catch(() => null);
+    if (location.hash !== hashPlan) return;
     if (vin) {
       const ici = toutesBouteilles.filter((b) => b.vin_id === surligne);
       const ailleurs = {};
@@ -2216,6 +2540,11 @@ async function pageCaves(main, id, params) {
         <div class="remplissage">${capacite ? `<span class="jauge" aria-hidden="true"><span style="width:${pourcent}%"></span></span>${occupees} / ${capacite} emplacements occupés${plusieurs ? ` · ${pluriel(disposition.length, "casier")}` : ` · ${c.rangees} rangées × ${c.colonnes} colonnes`}` : pluriel(c.bouteilles.length, "bouteille") + " (rangement libre)"}</div>
         ${c.description ? `<p class="muted petit-texte" style="margin:6px 0 0">${esc(c.description)}</p>` : ""}</div>
         <div class="actions">${c.capacite ? `<button class="bouton petit" id="etagere">${ic("plus")} Rangée</button>` : ""}<button class="bouton petit" id="modifier">${ic("crayon")} Modifier</button><button class="bouton petit discret" id="supprimer" title="Supprimer la cave">${ic("poubelle")}<span class="seul-texte">Supprimer</span></button></div></div>
+      <section class="climat-cave" aria-labelledby="titre-climat-cave">
+        <div class="climat-cave-tete"><h3 id="titre-climat-cave">Climat de la cave</h3>
+        <button class="bouton petit" id="regler-capteurs" type="button">${ic("thermometre")} Configurer les capteurs</button></div>
+        <div id="climat-cave" aria-live="polite"></div>
+      </section>
       ${aRanger.length ? `<p style="margin:0 0 14px"><button type="button" class="pastille-ranger" id="voir-a-ranger">${ic("boite")} ${pluriel(aRanger.length, "bouteille non rangée", "bouteilles non rangées")} <span aria-hidden="true">›</span></button></p>` : ""}
       <div id="mode-deplacement" hidden><span class="grandit" id="texte-deplacement">Choisissez l'emplacement de destination…</span> ${c.capacite ? "" : `<label class="nb-ici" id="nb-ici-l" hidden>Combien <input type="number" id="nb-ici" min="1" value="1"></label> <button class="bouton petit primaire" id="deplacer-ici">Ranger ici</button> `}<button class="bouton petit" id="annuler-depl">Annuler</button></div>
       ${plan}
@@ -2595,6 +2924,46 @@ async function pageCaves(main, id, params) {
   if (aPlacer) commencerRangement(aPlacer);
   else if (boutonADeplacer) commencerRangement(boutonADeplacer, false);  // déplacement commencé dans une autre cave
   if (surligne) ($(".case-cave.surligne", main) || $(".liste li.surligne", main))?.scrollIntoView({ block: "center", inline: "center", behavior: "smooth" });
+  const zoneClimat = $("#climat-cave", main);
+  const planActif = () => location.hash === hashPlan && zoneClimat.isConnected;
+  let requeteClimat = 0;
+  const actualiserClimat = async () => {
+    if (!planActif()) return;
+    const requete = ++requeteClimat;
+    const message = (texte) => `<p class="muted petit-texte">${esc(I18N.t(texte))}</p>`;
+    zoneClimat.innerHTML = message("Chargement…");
+    const climat = await api("GET", `caves/${c.id}/climat`).catch(() => null);
+    if (!planActif() || requete !== requeteClimat) return;
+    const affectes = c.capteur_temperature || c.capteur_humidite;
+    // Le serveur ne reprend les capteurs globaux que pour une cave unique sans affectation.
+    const mesures = affectes || caves.length === 1 ? climatBandeau(climat) : "";
+    zoneClimat.innerHTML = mesures ? (affectes ? "" : message("Climat par défaut")) + mesures
+      : message(affectes || !climat ? "Mesures de cette cave indisponibles." : "Aucun capteur configuré pour cette cave.");
+  };
+  const boutonCapteurs = $("#regler-capteurs", main);
+  boutonCapteurs.onclick = async () => {
+    boutonCapteurs.disabled = true;
+    const capteurs = await api("GET", "ha/capteurs").catch(() => []);
+    boutonCapteurs.disabled = false;
+    if (!planActif() || $("#dialogue").open) return;
+    dialogue(`<span class="surtitre">Configurer les capteurs</span><h2 translate="no">${esc(c.nom)}</h2>
+      <p class="muted">Les deux capteurs sont facultatifs. Les étagères utilisent les capteurs de cette cave.</p>
+      ${!capteurs.some((s) => s.type === "temperature") || !capteurs.some((s) => s.type === "humidity")
+        ? `<p class="muted">Si la liste est vide, saisissez un identifiant Home Assistant ou laissez le champ vide.</p>` : ""}
+      <div class="form">
+        <label class="large">Capteur de température ${choixCapteur(capteurs, "capteur_temperature", "temperature", c.capteur_temperature)}</label>
+        <label class="large">Capteur d'humidité ${choixCapteur(capteurs, "capteur_humidite", "humidity", c.capteur_humidite)}</label>
+      </div><div class="actions"><button class="bouton" type="button" data-fermer>Annuler</button><button class="bouton primaire" type="submit">Enregistrer</button></div>`,
+    { onSubmit: async (data) => {
+      const corps = { capteur_temperature: data.capteur_temperature.trim(), capteur_humidite: data.capteur_humidite.trim() };
+      const capteursEnregistres = await api("PUT", `caves/${c.id}/capteurs`, corps);
+      c.capteur_temperature = capteursEnregistres?.capteur_temperature ?? corps.capteur_temperature;
+      c.capteur_humidite = capteursEnregistres?.capteur_humidite ?? corps.capteur_humidite;
+      toast("Capteurs enregistrés");
+      await actualiserClimat();
+    } });
+  };
+  await actualiserClimat();
 }
 
 /** Ajouter (ou modifier) une étagère : en haut, en bas, à gauche ou à droite d'un casier de la cave. */
@@ -2825,26 +3194,82 @@ async function pageCeSoir(main) {
 
 const urlEnvie = (e, verso, jeton = e.created_at) => avecCle(`api/envies/${e.id}/photo?${verso ? "face=verso&" : ""}t=${encodeURIComponent(jeton)}`);
 
+async function preparerEnvieParCodeBarres() {
+  const code = await scanner();
+  if (!code) return null;
+  const resultat = await api("GET", `scan/${encodeURIComponent(code)}`);
+  const v = resultat.local || resultat.externe?.vin || {};
+  return { code, nom: v.nom || "", type_boisson: Object.hasOwn(TYPES_BOISSON, v.type_boisson) ? v.type_boisson : "",
+    details: [v.domaine, v.millesime, v.format, code].filter(Boolean).join(" · ") };
+}
+
 async function pageEnvies(main) {
   const [envies, capacites] = await Promise.all([api("GET", "envies"), CAPACITES ? null : api("GET", "capacites").catch(() => null)]);
   if (capacites) CAPACITES = capacites;
   main.innerHTML = `${enTete("À acheter, à goûter", "Envies", `<a class="bouton discret" href="#/envies" id="envie-sans-photo">Sans photo</a>
       <label class="bouton primaire">${ic("plus")} Ajouter<input type="file" accept="image/*" capture="environment" hidden id="envie-recto"></label>`)}
     <div class="carte envies">
+      <form class="filtres" id="ajout" style="margin-bottom:8px">
+        <input name="nom" placeholder="Boisson à acheter ou à goûter…" required style="flex:2 1 200px" aria-label="Nom">
+        <input name="details" placeholder="Détails (millésime, caviste, prix…)" style="flex:3 1 200px" aria-label="Détails">
+        <select name="type_boisson" aria-label="Type de boisson">${options(TYPES_BOISSON, "", "Type à confirmer")}</select>
+        <button class="bouton" type="button" id="envie-scan">${ic("code-barres")} Scanner pour les envies</button>
+        <button class="bouton primaire" type="submit">Ajouter</button></form>
+      <p class="muted petit-texte" id="envie-scan-etat" role="status" hidden></p>
       ${envies.length ? `<ul class="liste">${envies.map((e) => `<li>
         <input type="checkbox" data-id="${e.id}" ${e.fait ? "checked" : ""} aria-label="Fait">
         <a class="ligne-envie" href="#/envies/${e.id}">
           ${e.a_photo || e.a_photo_verso ? `<img class="vignette-envie" src="${urlEnvie(e, !e.a_photo)}" alt="" loading="lazy">` : ""}
           <span class="grandit${e.fait ? " fait" : ""}"><span class="titre">${esc(e.nom)}</span>
+          ${Object.hasOwn(TYPES_BOISSON, e.type_boisson) ? `<span class="statut">${esc(TYPES_BOISSON[e.type_boisson])}</span>` : ""}
           ${e.details ? `<span class="muted petit-texte">${esc(e.details)}</span>` : ""}</span>
-          <span class="chevron" aria-hidden="true">›</span></a></li>`).join("")}</ul>`
+          <span class="chevron" aria-hidden="true">›</span></a>
+        <button class="bouton petit discret" data-suppr="${e.id}" aria-label="Supprimer">${ic("fermer")}</button></li>`).join("")}</ul>`
         : `<p class="muted">Votre liste est vide. Touchez « Ajouter » et photographiez l'étiquette d'un vin qui vous a plu. La liste est aussi disponible dans Home Assistant (liste de tâches « Tessvine – Envies »).</p>`}
     </div>`;
   const recto = $("#envie-recto", main);
   recto.onchange = () => { const f = recto.files[0]; recto.value = ""; if (f) ajouterEnvie(f); };
   recto.addEventListener("cancel", () => ajouterEnvie(null));  // appareil photo refermé : on continue sans l'étiquette
   $("#envie-sans-photo", main).onclick = (e) => { e.preventDefault(); formulaireEnvie({}); };
+  const formulaire = $("#ajout", main);
+  const bouton = $("#envie-scan", main);
+  const etat = $("#envie-scan-etat", main);
+  let dernierCode;
+  bouton.onclick = async () => {
+    if (bouton.disabled) return;
+    bouton.disabled = true;
+    etat.hidden = true;
+    try {
+      const brouillon = await preparerEnvieParCodeBarres();
+      if (!brouillon || !formulaire.isConnected) return;
+      const nom = formulaire.elements.namedItem("nom");
+      const details = formulaire.elements.namedItem("details");
+      const type = formulaire.elements.namedItem("type_boisson");
+      const remplacer = dernierCode != null && dernierCode !== brouillon.code;
+      if (remplacer || !nom.value.trim()) nom.value = brouillon.nom;
+      if (remplacer || !type.value) type.value = brouillon.type_boisson;
+      if (remplacer || !details.value.trim()) details.value = brouillon.details;
+      else if (!details.value.includes(brouillon.code)) details.value += ` · ${brouillon.code}`;
+      dernierCode = brouillon.code;
+      etat.textContent = I18N.t(brouillon.nom
+        ? "Vérifiez les champs, puis appuyez sur Ajouter."
+        : "Code-barres non reconnu. Saisissez le nom, puis appuyez sur Ajouter.");
+      etat.hidden = false;
+      if (!nom.value.trim()) nom.focus();
+    } catch {
+      etat.textContent = I18N.t("Recherche indisponible. Vous pouvez ajouter cette envie manuellement.");
+      etat.hidden = false;
+    } finally {
+      bouton.disabled = false;
+    }
+  };
+  formulaire.onsubmit = async (e) => {
+    e.preventDefault();
+    await api("POST", "envies", Object.fromEntries(new FormData(e.target)));
+    route();
+  };
   $$("[data-id]", main).forEach((c) => (c.onchange = async () => { await api("PUT", `envies/${c.dataset.id}`, { fait: c.checked }); route(); }));
+  $$("[data-suppr]", main).forEach((b) => (b.onclick = async () => { await api("DELETE", `envies/${b.dataset.suppr}`); route(); }));
 }
 
 /** Demande une photo dans une petite fenêtre ; renvoie le fichier, null si « Ignorer », undefined si on ferme. */
@@ -3001,21 +3426,90 @@ async function pageEnvie(main, id) {
   };
 }
 
+function telechargerCsv(contenu, nom) {
+  // Response.text() strips the BOM, which spreadsheet software uses to detect UTF-8.
+  const url = URL.createObjectURL(new Blob([contenu.startsWith("\uFEFF") ? contenu : "\uFEFF" + contenu],
+    { type: "text/csv;charset=utf-8" }));
+  const lien = document.createElement("a");
+  lien.href = url;
+  lien.download = nom;
+  document.body.append(lien);
+  try { lien.click(); } finally { lien.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
+}
+
 async function pageHistorique(main) {
-  let type = "";
-  main.innerHTML = `${enTete("Entrées et sorties", "Historique", `<select id="type" style="width:auto;margin:0" aria-label="Type">${options({ entree: "Entrées", sortie: "Sorties" }, "", "Entrées et sorties")}</select>`)}
-    <div class="carte defile" id="table"></div>`;
+  let requete = 0;
+  main.innerHTML = `${enTete("Entrées et sorties", "Historique")}
+    <form class="filtres" id="filtres-historique">
+      <label>Rechercher<input type="search" name="q" placeholder="Nom ou commentaire"></label>
+      <label>Du<input type="date" name="du"></label><label>Au<input type="date" name="au"></label>
+      <label>Type<select id="type" name="type">${options({ entree: "Entrées", sortie: "Sorties" }, "", "Entrées et sorties")}</select></label>
+      <button class="bouton primaire" type="submit">Filtrer</button><button class="bouton" type="button" id="reset-historique">Réinitialiser</button>
+      <button class="bouton" type="button" id="csv-historique" disabled>Exporter l’historique en CSV</button>
+    </form>
+    <p class="muted" id="statut-historique" role="status"></p><div class="carte defile" id="table"></div>`;
+  const formulaire = $("#filtres-historique", main);
+  const statut = $("#statut-historique", main);
+  const table = $("#table", main);
+  const boutonCsv = $("#csv-historique", main);
+  let filtres = {};
+  let ms = [];
+  let affichage = null;
+  let exportEnCours = false;
   const charger = async () => {
-    ms = await api("GET", "mouvements?" + new URLSearchParams({ limite: 1000, ...(type ? { type } : {}) }));
-    $("#table", main).innerHTML = ms.length ? `<table class="tableau empilable"><thead><tr><th>Date</th><th>Vin</th><th>Mouvement</th><th>Note</th><th>Commentaire</th></tr></thead><tbody>
+    const id = ++requete;
+    const parametres = new URLSearchParams({ limite: 1000, ...filtres }).toString();
+    affichage = null;
+    boutonCsv.disabled = true;
+    statut.textContent = I18N.t("Chargement…");
+    let resultats;
+    try {
+      resultats = await api("GET", "mouvements?" + parametres);
+    } catch {
+      if (id === requete) {
+        statut.textContent = I18N.t("Impossible de charger l’historique. Vérifiez les dates ou réessayez.");
+      }
+      return;
+    }
+    if (id !== requete) return;
+    affichage = parametres;
+    boutonCsv.disabled = exportEnCours;
+    ms = resultats;
+    statut.textContent = ms.length === 1000 ? I18N.t("Affichage limité aux 1 000 derniers mouvements correspondants.") : "";
+    table.innerHTML = ms.length ? `<table class="tableau empilable"><thead><tr><th>Date</th><th>Boisson</th><th>Mouvement</th><th>Note</th><th>Commentaire</th></tr></thead><tbody>
       ${ms.map((m) => `<tr><td style="white-space:nowrap">${dateFr(m.date)}</td>
         <td>${m.vin_id ? `<a href="#/vins/${m.vin_id}">${esc(m.vin_nom)}</a>` : esc(m.vin_nom)}${m.millesime ? " " + m.millesime : ""}</td>
         <td style="white-space:nowrap"><span class="signe ${m.type}" aria-hidden="true">${m.type === "entree" ? "+" : "−"}</span>${m.quantite} ${esc(I18N.t((m.type === "entree" ? REF.raisons_entree : REF.raisons_sortie)[m.raison] || m.raison))}</td>
-        <td>${celluleNote(m)}</td><td>${esc(m.commentaire)}</td></tr>`).join("")}</tbody></table>` : `<p class="vide">Aucun mouvement pour l'instant.</p>`;
+        <td>${celluleNote(m)}</td><td>${esc(m.commentaire)}</td></tr>`).join("")}</tbody></table>` : `<p class="vide">Aucun mouvement ne correspond aux filtres.</p>`;
+
   };
-  let ms = [];
-  $("#type", main).onchange = (e) => { type = e.target.value; charger(); };
-  activerNoter($("#table", main), () => ms, () => charger());
+  const appliquer = () => {
+    const champs = Object.fromEntries(new FormData(formulaire));
+    if (champs.du && champs.au && champs.du > champs.au) {
+      ++requete;
+      statut.textContent = I18N.t("La date de début doit précéder ou être égale à la date de fin.");
+      return;
+    }
+    filtres = Object.fromEntries(Object.entries(champs).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+    return charger();
+  };
+  formulaire.onsubmit = (e) => { e.preventDefault(); return appliquer(); };
+  $("#type", main).onchange = appliquer;
+  $("#reset-historique", main).onclick = () => { formulaire.reset(); return appliquer(); };
+  boutonCsv.onclick = async () => {
+    if (boutonCsv.disabled || !affichage) return;
+    const id = requete;
+    exportEnCours = boutonCsv.disabled = true;
+    try {
+      telechargerCsv(await api("GET", "mouvements.csv?" + affichage), "tessvine-historique.csv");
+    } catch {
+      if (id === requete) statut.textContent = I18N.t("Impossible de télécharger l’historique.");
+    } finally {
+      exportEnCours = false;
+      boutonCsv.disabled = !affichage;
+    }
+  };
+  activerNoter(table, () => ms, () => charger());
   await charger();
 }
 
@@ -3025,12 +3519,6 @@ async function pageReglages(main) {
     api("GET", "notifications/services").catch(() => [])]);
   const choixIA = (choisie) => entitesIA.map((e) => `<option value="${esc(e.entity_id)}"${e.entity_id === choisie ? " selected" : ""}>${esc(e.nom)}</option>`).join("");
   CAPACITES = await api("GET", "capacites");
-  const choixCapteur = (nom, type) => {
-    const liste = capteurs.filter((c) => c.type === type);
-    if (!liste.length) return `<input name="${nom}" value="${esc(r[nom])}" placeholder="sensor.cave_${type === "temperature" ? "temperature" : "humidite"}">`;
-    return `<select name="${nom}"><option value="">— Aucun —</option>${liste.map((c) => `<option value="${esc(c.entity_id)}"${c.entity_id === r[nom] ? " selected" : ""}>${esc(c.nom)} (${esc(c.etat)} ${esc(c.unite)})</option>`).join("")}
-      ${r[nom] && !liste.some((c) => c.entity_id === r[nom]) ? `<option selected value="${esc(r[nom])}">${esc(r[nom])}</option>` : ""}</select>`;
-  };
   let etatHA = "";
   if (r.addon || r.ha_url) {
     etatHA = capteurs.length
@@ -3064,17 +3552,18 @@ async function pageReglages(main) {
           <p class="large muted petit-texte" style="margin:0">Quand un vin entre dans sa dernière année de garde (« à boire vite »), Home Assistant vous prévient : au plus 2 rappels par vin, à 15 jours d'intervalle. Un vin dont la garde est dépassée n'est plus rappelé.</p>
           <div class="actions large"><button class="bouton" type="button" id="test-notif">Envoyer un test</button><button class="bouton primaire" type="submit">Enregistrer</button></div>
         </form></div>
-      <div class="carte"><h2>${ic("maison")}Home Assistant — capteurs de la cave</h2>
+      <div class="carte"><h2>${ic("maison")}Home Assistant — capteurs par défaut</h2>
         ${r.addon ? `<p class="muted">L'application tourne comme module complémentaire : la connexion à Home Assistant est automatique.</p>`
           : `<p class="muted">Pour afficher la température et l'humidité de la cave, indiquez l'adresse de Home Assistant et un jeton d'accès longue durée (Profil → Sécurité → Jetons d'accès longue durée).</p>`}
+        <p class="muted">Les capteurs par défaut s’affichent à l’accueil. Pour attribuer des capteurs à une cave, ouvrez son plan et choisissez « Configurer les capteurs ».</p>
         ${etatHA}
         <form class="form" id="ha">
           ${r.addon ? "" : `<label class="large">Adresse de Home Assistant<input name="ha_url" value="${esc(r.ha_url)}" placeholder="http://homeassistant.local:8123"></label>
           <label class="large">Jeton d'accès<input name="ha_token" type="password" placeholder="${r.ha_token_defini ? "•••••• (inchangé)" : "eyJ0eXAiOi…"}" autocomplete="off"></label>`}
-          <label class="large">Capteur de température ${choixCapteur("capteur_temperature", "temperature")}</label>
+          <label class="large">Capteur de température ${choixCapteur(capteurs, "capteur_temperature", "temperature", r.capteur_temperature)}</label>
           <label>Température min (°C)<input name="temp_min" type="number" step="0.5" value="${esc(r.temp_min)}"></label>
           <label>Température max (°C)<input name="temp_max" type="number" step="0.5" value="${esc(r.temp_max)}"></label>
-          <label class="large">Capteur d'humidité ${choixCapteur("capteur_humidite", "humidity")}</label>
+          <label class="large">Capteur d'humidité ${choixCapteur(capteurs, "capteur_humidite", "humidity", r.capteur_humidite)}</label>
           <label>Humidité min (%)<input name="hum_min" type="number" value="${esc(r.hum_min)}"></label>
           <label>Humidité max (%)<input name="hum_max" type="number" value="${esc(r.hum_max)}"></label>
           <div class="actions large"><button class="bouton primaire" type="submit">Enregistrer</button></div>
@@ -3346,7 +3835,7 @@ const ROUTES = [
   [/^$/, pageAccueil, "accueil"],
   [/^vins$/, pageVins, "vins"],
   [/^ajouter$/, pageAjouter, "ajouter"],
-  [/^vins\/nouveau$/, (m) => pageFormulaire(m, null), "vins"],
+  [/^vins\/nouveau$/, (m, _, p) => pageFormulaire(m, null, p), "vins"],
   [/^vins\/(\d+)$/, (m, id) => pageVin(m, +id), "vins"],
   [/^vins\/(\d+)\/modifier$/, (m, id) => pageFormulaire(m, +id), "vins"],
   [/^caves$/, (m, _, p) => pageCaves(m, null, p), "caves"],

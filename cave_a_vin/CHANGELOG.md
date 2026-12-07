@@ -2,6 +2,28 @@
 
 ## 1.32.0
 
+## 1.28.4 — scan et type de boisson
+
+- **Envies** : scannez un code-barres pour préremplir le nom, les détails et le type de boisson, sans toucher au stock. Un autre code remplace le brouillon.
+- **Collection** : le scan reprend le type de la fiche locale ou propose celui du catalogue. L’ajout par photo peut aussi le suggérer. Si le type est inconnu ou si les sources se contredisent, le formulaire demande de choisir entre vin, bière et spiritueux.
+- Le formulaire d’ajout assisté reprend le millésime du catalogue s’il manque et convertit la contenance détectée des spiritueux en millilitres. Vérifiez ces champs avant de valider.
+
+## 1.28.3 — capteurs par cave et lots de bière
+
+- Chaque cave peut utiliser son propre capteur de température et son propre capteur d’humidité. Les étagères partagent les capteurs de leur cave.
+- Une même bière peut avoir plusieurs lots avec des dates de durabilité distinctes. Les lots sont conservés dans les sauvegardes JSON. La sortie directe par lot n’est pas disponible dans cette version.
+
+## 1.28.2 — spiritueux, historique et suivi des bières
+
+- Spiritueux : fiches dédiées, suivi par bouteille ouverte et volume restant, service d’un verre sans sortie de stock et sortie sur sélection d’une bouteille précise. Trois capteurs Home Assistant et conservation du journal des volumes dans la sauvegarde JSON.
+- Scan : pour un code-barres connu, choix explicite de l’action avant toute modification du stock.
+
+- Historique : recherche par nom ou commentaire, filtres par période et type de mouvement, export CSV des résultats (1 000 mouvements maximum).
+- Bières : recherche par style, tri par date de durabilité minimale (DDM), filtres et suivi des échéances. Deux capteurs Home Assistant comptent les unités dont la DDM arrive sous 30 jours ou est dépassée, sans notification automatique.
+- Configuration Home Assistant : aide corrigée en français, anglais et italien ; nom d’hôte seul accepté ; adresse invalide distinguée d’un module qui ne répond pas.
+
+## 1.28.1 — édition vins et bières
+
 - **Valeur des vins plus juste, toute seule** :
   - l'IA part du **prix payé** (et de l'année d'achat) comme repère, au lieu de deviner à partir du seul nom ;
   - elle est interrogée **trois fois** et Tessvine garde l'avis du milieu : les réponses farfelues sont écartées ;
@@ -42,6 +64,9 @@
 
 - **Ajout de l'intégration** : correction du message « Translation error: INVALID_TAG » qui cachait l'explication
   de l'adresse à saisir. L'adresse à mettre est `http://NOM_D_HOTE_DU_MODULE:8099` (nom d'hôte dans l'onglet Info du module).
+- Ajout des fiches bière : brasserie, style, format, degré et date de durabilité minimale. Filtre dédié dans la collection, scanner, entrées, sorties et déplacements sur le plan de cave.
+- Les bases et sauvegardes précédentes restent lisibles. CSV et JSON conservent les nouveaux champs. Les estimations de garde et les accords mets-vins restent réservés au vin.
+- Nouveau capteur Home Assistant **Bières**. Le capteur **Bouteilles** conserve le total général.
 
 ## 1.28.0
 

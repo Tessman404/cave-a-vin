@@ -13,6 +13,14 @@ CHAMPS_OFF = ("product_name,product_name_fr,generic_name_fr,generic_name,brands,
               "labels_tags,origins,origins_tags,quantity,nutriments,image_front_url,image_url")
 HOTES_IMAGES = ("openfoodfacts.org", "openfoodfacts.net")
 
+TYPES_PAR_CATEGORIE = {
+    "vin": {"wines", "red-wines", "white-wines", "rose-wines", "sparkling-wines", "fortified-wines", "vins", "vins-rouges", "vins-blancs", "vins-roses"},
+    "biere": {"beers", "beer", "ales", "lagers", "india-pale-ales", "stouts", "pilsners", "wheat-beers", "bieres", "bières", "non-alcoholic-beers"},
+    "spiritueux": {"hard-liquors", "spirits", "distilled-beverages", "distilled-spirits", "liquors", "liqueurs",
+                   "whisky", "whiskies", "whiskeys", "rum", "rums", "rhums", "vodka", "vodkas", "gin", "gins",
+                   "tequila", "tequilas", "cognac", "cognacs", "brandies", "spiritueux", "eaux-de-vie"},
+}
+
 COULEURS_TAGS = [
     ("effervescent", ("sparkling", "champagne", "cremant", "crémant", "mousseux", "petillant", "pétillant", "prosecco", "cava")),
     ("liquoreux", ("sweet-wine", "dessert-wine", "liquoreux", "moelleux", "sauternes", "fortified", "porto", "port-wine")),
@@ -79,13 +87,17 @@ def _appellation(produit):
 
 
 def depuis_off(produit, code):
-    """Convertit une fiche Open Food Facts en champs de fiche vin."""
+    """Convertit une fiche Open Food Facts sans inventer un type ou un millésime."""
+    categories = {t.rsplit(":", 1)[-1].strip().lower() for t in (produit.get("categories_tags") or [])
+                  if isinstance(t, str)}
+    types = [type_ for type_, tags_type in TYPES_PAR_CATEGORIE.items() if categories & tags_type]
+    type_boisson = types[0] if len(types) == 1 else None
     tags = " ".join((produit.get("categories_tags") or []) + (produit.get("labels_tags") or [])).lower()
     nom = (produit.get("product_name_fr") or produit.get("product_name") or "").strip()
     texte = " ".join([nom, produit.get("generic_name_fr") or "", produit.get("generic_name") or ""])
-    millesime = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", texte)
-    couleur = next((c for c, mots in COULEURS_TAGS if any(m in tags for m in mots)), "")
-    region = next((r for k, r in REGIONS_TAGS.items() if k in tags), "")
+    millesime = re.search(r"\b(19[5-9]\d|20[0-4]\d)\b", texte) if type_boisson == "vin" else None
+    couleur = next((c for c, mots in COULEURS_TAGS if any(m in tags for m in mots)), "") if type_boisson == "vin" else ""
+    region = next((r for k, r in REGIONS_TAGS.items() if k in tags), "") if type_boisson == "vin" else ""
     pays = next((p for k, p in PAYS_TAGS.items() if f"en:{k}" in " ".join(produit.get("origins_tags") or [])), "")
     if not pays and ("wines-from-france" in tags or "vins-de-france" in tags or region):
         pays = "France"
@@ -94,14 +106,15 @@ def depuis_off(produit, code):
     if millesime:
         nom = re.sub(rf"\s*\b{millesime.group(1)}\b", "", nom).strip(" -–,")
     vin = {
+        "type_boisson": type_boisson,
         "nom": nom,
         "domaine": (produit.get("brands") or "").split(",")[0].strip(),
-        "appellation": _appellation(produit),
+        "appellation": _appellation(produit) if type_boisson == "vin" else "",
         "region": region,
         "pays": pays,
         "couleur": couleur,
         "millesime": int(millesime.group(1)) if millesime else None,
-        "degre": float(degre) if isinstance(degre, (int, float)) and 3 <= degre <= 25 else None,
+        "degre": float(degre) if type(degre) in (int, float) and 0 <= degre <= (100 if type_boisson == "spiritueux" else 25) else None,
         "format": _format(produit.get("quantity")),
         "code_barre": code,
     }
