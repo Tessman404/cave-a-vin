@@ -1227,7 +1227,7 @@ dialog .actions { justify-content: flex-end; margin-top: 22px; }
 .classement-prix li:first-child, .mouvements-colonnes li:first-child { border-top: 0; }
 @media (min-width: 900px) { .classement-prix li, .mouvements-colonnes li { display: flex; border-top: 0; } }
 
-/* prise de vue guidée : caméra plein écran, silhouette de bouteille, cadre de l'étiquette */
+/* prise de vue guidée : caméra plein écran, grand cadre de l'étiquette */
 html.camera-ouverte, html.camera-ouverte body { overflow: hidden; }
 .camera-guidee { position: fixed; inset: 0; z-index: 10000; background: #000; color: #fff; overflow: hidden; touch-action: none; }
 .camera-guidee video, .camera-guidee .camera-apercu { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

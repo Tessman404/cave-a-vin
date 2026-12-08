@@ -1328,9 +1328,9 @@ function scanner() {
 }
 
 /* ------------------------------------------------------------------ prise de vue guidée
- * Caméra en direct avec une silhouette de bouteille à remplir et le cadre de l'étiquette : la photo est bien cadrée,
- * nette et sans reflet, ce qui améliore la lecture de l'étiquette par l'IA et le détourage. La photo est recadrée sur
- * la bouteille. Sans caméra en direct (adresse http:// locale, refus d'accès), on revient à l'appareil photo du téléphone. */
+ * Caméra en direct avec un grand cadre d'étiquette à remplir : la photo est bien cadrée,
+ * nette et sans reflet, ce qui améliore la lecture de l'étiquette par l'IA et le détourage. La photo garde tout le champ
+ * visible à l'écran. Sans caméra en direct (adresse http:// locale, refus d'accès), on revient à l'appareil photo du téléphone. */
 const cameraGuideePossible = () => !!(navigator.mediaDevices?.getUserMedia && window.isSecureContext);
 
 /* Caméra arrière. Sur les téléphones à plusieurs objectifs, le navigateur choisit parfois le grand-angle, qui lit mal
@@ -1373,7 +1373,7 @@ function photoGuidee(mode = "face") {
   return new Promise((resolve) => {
     const textes = mode === "verso"
       ? { titre: "Verso de la bouteille", conseil: "Contre-étiquette dans le cadre, code-barres bien visible" }
-      : { titre: "Étiquette de la bouteille", conseil: "Bouteille dans la silhouette, étiquette de face dans le cadre" };
+      : { titre: "Étiquette de la bouteille", conseil: "Étiquette de face, qui remplit le cadre" };
     const ecran = document.createElement("div");
     ecran.className = "camera-guidee";
     ecran.innerHTML = `<video playsinline muted autoplay></video>
@@ -1396,7 +1396,7 @@ function photoGuidee(mode = "face") {
     document.body.append(ecran);
     document.documentElement.classList.add("camera-ouverte");
     const video = $("video", ecran), svg = $("svg.guide", ecran), message = $(".camera-message", ecran);
-    let flux = null, cadre = null, photo = null, fini = false;
+    let flux = null, photo = null, fini = false;
 
     const terminer = (fichier) => {
       if (fini) return;
@@ -1407,34 +1407,15 @@ function photoGuidee(mode = "face") {
       document.documentElement.classList.remove("camera-ouverte");
       resolve(fichier || null);
     };
-    // silhouette d'une bordelaise (repère 100 × 300), le cadre de l'étiquette sur le corps
-    const BOUTEILLE = "M43 0 H57 V8 H56 V62 C56 82 78 92 78 112 V288 Q78 300 66 300 H34 Q22 300 22 288 V112 C22 92 44 82 44 62 V8 H43 Z";
+    // grand cadre de l'étiquette (pas de silhouette de bouteille : l'étiquette doit remplir le cadre, à toute distance)
     function dessiner() {
       const W = ecran.clientWidth, H = ecran.clientHeight;
-      const h = Math.min(H * 0.66, (W * 0.78) * 3), w = h / 3;
-      const x = (W - w) / 2, y = (H - h) / 2 + H * 0.02;
-      cadre = { x: x - w * 0.18, y: y - h * 0.04, w: w * 1.36, h: h * 1.08 };  // zone gardée, un peu plus large que la silhouette
-      const k = h / 300;
-      const etiquette = mode === "verso" ? { x: 26, y: 150, w: 48, h: 112 } : { x: 25, y: 140, w: 50, h: 105 };
+      const w = W * 0.86, h = Math.min(H * 0.5, w * 1.1);
+      const x = (W - w) / 2, y = (H - h) / 2 + H * 0.02, r = 18;
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-      svg.innerHTML = `<path fill="rgba(10,8,12,.62)" fill-rule="evenodd" d="M0 0 H${W} V${H} H0 Z" />
-        <g transform="translate(${x} ${y}) scale(${k})">
-          <path d="${BOUTEILLE}" fill="none" stroke="#fff" stroke-width="${1.6 / k * 1.2}" stroke-dasharray="${8 / k} ${6 / k}"/>
-          <rect x="${etiquette.x}" y="${etiquette.y}" width="${etiquette.w}" height="${etiquette.h}" rx="3" fill="none" stroke="#d6b26a" stroke-width="${2 / k}"/>
-          <text x="50" y="${etiquette.y + etiquette.h / 2}" text-anchor="middle" dominant-baseline="middle" fill="#d6b26a" font-size="${13 / k}" font-family="sans-serif" font-weight="600">${I18N.t(mode === "verso" ? "CONTRE-ÉTIQUETTE" : "ÉTIQUETTE")}</text>
-        </g>`;
-      // trou dans le voile sombre : la silhouette reste bien visible
-      svg.firstElementChild.setAttribute("d", `M0 0 H${W} V${H} H0 Z ` + transformerChemin(BOUTEILLE, x, y, k));
-    }
-    // applique translation et échelle à un chemin simple (commandes M H V C Q Z en coordonnées absolues)
-    function transformerChemin(d, tx, ty, k) {
-      return d.replace(/([MHVCQZ])([^MHVCQZ]*)/g, (_, c, args) => {
-        const n = args.trim() ? args.trim().split(/[\s,]+/).map(Number) : [];
-        if (c === "H") return `H${tx + n[0] * k} `;
-        if (c === "V") return `V${ty + n[0] * k} `;
-        if (c === "Z") return "Z ";
-        return c + n.map((v, i) => (i % 2 ? ty + v * k : tx + v * k)).join(" ") + " ";
-      });
+      svg.innerHTML = `<path fill="rgba(10,8,12,.55)" fill-rule="evenodd" d="M0 0 H${W} V${H} H0 Z M${x + r} ${y} H${x + w - r} Q${x + w} ${y} ${x + w} ${y + r} V${y + h - r} Q${x + w} ${y + h} ${x + w - r} ${y + h} H${x + r} Q${x} ${y + h} ${x} ${y + h - r} V${y + r} Q${x} ${y} ${x + r} ${y} Z" />
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="none" stroke="#d6b26a" stroke-width="3"/>
+        <text x="${W / 2}" y="${y + h / 2}" text-anchor="middle" dominant-baseline="middle" fill="#d6b26a" font-size="18" font-family="sans-serif" font-weight="600">${I18N.t(mode === "verso" ? "CONTRE-ÉTIQUETTE" : "ÉTIQUETTE")}</text>`;
     }
     const echec = (texte) => {
       message.hidden = false;
@@ -1490,16 +1471,15 @@ function photoGuidee(mode = "face") {
       }
     })();
 
-    // déclencher : on garde la zone autour de la silhouette, en pleine définition
+    // déclencher : on garde tout ce que montre l'écran (la photo n'est jamais rognée sur le cadre), en pleine définition
     $(".camera-declencheur", ecran).onclick = () => {
       const vw = video.videoWidth, vh = video.videoHeight;
       if (!vw || !vh) return;
       const W = ecran.clientWidth, H = ecran.clientHeight;
       const echelle = Math.max(W / vw, H / vh);  // la vidéo remplit l'écran (object-fit: cover)
       const ox = (W - vw * echelle) / 2, oy = (H - vh * echelle) / 2;
-      let sx = (cadre.x - ox) / echelle, sy = (cadre.y - oy) / echelle;
-      let sw = cadre.w / echelle, sh = cadre.h / echelle;
-      sx = Math.max(0, sx); sy = Math.max(0, sy); sw = Math.min(vw - sx, sw); sh = Math.min(vh - sy, sh);
+      const sx = Math.max(0, -ox / echelle), sy = Math.max(0, -oy / echelle);
+      const sw = Math.min(vw - sx, W / echelle), sh = Math.min(vh - sy, H / echelle);
       const toile = document.createElement("canvas");
       toile.width = Math.round(sw); toile.height = Math.round(sh);
       toile.getContext("2d").drawImage(video, sx, sy, sw, sh, 0, 0, toile.width, toile.height);
