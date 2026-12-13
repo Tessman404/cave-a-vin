@@ -41,6 +41,7 @@ SCHEMA_ENTREE = vol.Schema({
 SCHEMA_SUGGESTION = vol.Schema({
     vol.Optional(ATTR_ENTRY): cv.string,
     vol.Optional("plat"): vol.In(PLATS),
+    vol.Optional("texte"): vol.All(cv.string, vol.Length(max=200)),
     vol.Optional("couleur"): vol.In(COULEURS),
     vol.Optional("nombre", default=3): vol.All(vol.Coerce(int), vol.Range(min=1, max=20)),
 })
@@ -113,7 +114,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     async def suggerer_vin(call: ServiceCall) -> ServiceResponse:
         coord = coordinateur(call)
-        res = await appeler(coord.api.suggestion(plat=call.data.get("plat"), couleur=call.data.get("couleur"),
+        res = await appeler(coord.api.suggestion(plat=call.data.get("plat"), texte=call.data.get("texte"),
+                                                 couleur=call.data.get("couleur"),
                                                  limite=call.data["nombre"]))
         return {"suggestions": [{**_resume_vin(s["vin"]), "pourquoi": ", ".join(s["raisons"])} for s in res]}
 

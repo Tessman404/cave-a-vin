@@ -23,12 +23,13 @@ class CaveApi:
         self.url = url.rstrip("/")
         self._api_key = api_key or ""
 
-    async def _requete(self, methode: str, chemin: str, json: Any = None, params: dict | None = None) -> Any:
+    async def _requete(self, methode: str, chemin: str, json: Any = None, params: dict | None = None,
+                       delai: float = 15) -> Any:
         entetes = {"X-API-Key": self._api_key} if self._api_key else {}
         try:
             async with self._session.request(
                 methode, f"{self.url}/api/{chemin}", json=json, params=params, headers=entetes,
-                timeout=aiohttp.ClientTimeout(total=15),
+                timeout=aiohttp.ClientTimeout(total=delai),
             ) as rep:
                 if rep.status == 401:
                     raise CaveAuthError("Clé d'API invalide")
@@ -67,7 +68,9 @@ class CaveApi:
         return await self._requete("POST", f"caves/{cave_id}/filtre", {"date": date} if date else {})
 
     async def suggestion(self, **params: Any) -> list[dict]:
-        return await self._requete("GET", "suggestion", params={k: v for k, v in params.items() if v is not None})
+        # un plat tapé librement passe par l'IA de Home Assistant : la réponse peut prendre jusqu'à une minute
+        return await self._requete("GET", "suggestion", params={k: v for k, v in params.items() if v is not None},
+                                   delai=75 if params.get("texte") else 15)
 
     async def vins(self, **params: Any) -> list[dict]:
         return await self._requete("GET", "vins", params={k: v for k, v in params.items() if v is not None})

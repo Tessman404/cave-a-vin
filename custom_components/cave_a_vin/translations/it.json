@@ -192,6 +192,10 @@
           "name": "Piatto",
           "description": "Cosa stai mangiando."
         },
+        "texte": {
+          "name": "Piatto (testo libero)",
+          "description": "Qualsiasi piatto, a parole tue: l'IA della cantina sceglie tra le tue bottiglie (sostituisce Piatto)."
+        },
         "couleur": {
           "name": "Colore",
           "description": "Limita a un colore."
