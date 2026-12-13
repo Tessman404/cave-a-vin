@@ -727,6 +727,7 @@ async function pageVins(main) {
     <div class="filtres">
       <label class="recherche">${ic("recherche")}<input type="search" name="q" placeholder="Nom, domaine, appellation, cépage, millésime…" value="${esc(filtresVins.q)}" aria-label="Rechercher"></label>
       <select name="statut" aria-label="Garde">${options(statuts, filtresVins.statut, "Toutes gardes")}</select>
+      <select name="region" aria-label="Région">${options(Object.fromEntries([...new Set([...(REF.autocompletion?.regions || []), filtresVins.region].filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")).map((r) => [r, r])), filtresVins.region, "Toutes régions")}</select>
       <select name="cave_id" aria-label="Cave">${options(Object.fromEntries(caves.filter((c) => !c.parent_id).map((c) => [c.id, c.nom])), filtresVins.cave_id, "Toutes caves")}</select>
       <select name="stock" aria-label="Stock">${options({ 1: "En cave", 0: "Épuisés", all: "Tous" }, filtresVins.stock)}</select>
       <select name="tri" aria-label="Tri">${options({ nom: "Tri : nom", millesime: "Tri : millésime", region: "Tri : région", garde: "Tri : à boire en premier", stock: "Tri : quantité", valeur: "Tri : valeur", recent: "Tri : derniers ajouts" }, filtresVins.tri)}</select>
