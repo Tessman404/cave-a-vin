@@ -192,6 +192,10 @@
           "name": "Plat",
           "description": "Ce que vous mangez."
         },
+        "texte": {
+          "name": "Plat (texte libre)",
+          "description": "N'importe quel plat, en toutes lettres : l'IA de la cave choisit parmi vos bouteilles (remplace Plat)."
+        },
         "couleur": {
           "name": "Couleur",
           "description": "Limiter à une couleur."
