@@ -586,11 +586,11 @@ def _suggestion(app, req):
     except ValueError:
         raise ErreurAPI("Limite invalide")
     texte = " ".join((req.query.get("texte") or "").split())[:200]
-    repli = None
+    repli, statut = None, req.query.get("statut") or None
     if texte:
-        res, repli = _suggestion_libre(app, texte, req.query.get("couleur") or None, limite)
+        res, repli = _suggestion_libre(app, texte, req.query.get("couleur") or None, limite, statut)
     else:
-        res = cave.suggerer(app.db, req.query.get("plat") or None, req.query.get("couleur") or None, limite)
+        res = cave.suggerer(app.db, req.query.get("plat") or None, req.query.get("couleur") or None, limite, statut)
     lieux = cave.emplacements(app.db, [r["vin"]["id"] for r in res])
     for r in res:
         r["vin"]["emplacements"] = lieux.get(r["vin"]["id"], [])
@@ -598,11 +598,11 @@ def _suggestion(app, req):
     return {"suggestions": res, "repli": repli} if req.query.get("details") == "1" else res
 
 
-def _suggestion_libre(app, texte, couleur, limite):
+def _suggestion_libre(app, texte, couleur, limite, statut=None):
     """Accords pour un plat tapé librement : l'IA de Home Assistant choisit parmi les vins de la cave ; sans IA (ou si
     elle échoue), recherche par mots-clés. Chaque résultat indique sa « source » : « ia » ou « mots ».
     Renvoie (résultats, repli) : repli = pourquoi l'IA n'a pas servi, None si elle a répondu (ou s'il n'y a aucun vin)."""
-    vins = cave.vins_buvables(app.db, couleur)
+    vins = cave.vins_buvables(app.db, couleur, statut)
     # les vins à boire en priorité d'abord : ce sont eux que l'IA voit si la cave est très grande
     vins.sort(key=lambda v: (-cave.BONUS_MATURITE.get(v["statut"], 0), v["garde_fin"] or 9999))
     reglages = app.reglages()

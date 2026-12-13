@@ -2785,8 +2785,11 @@ const PLATS_CHAUDS = ["boeuf", "agneau", "canard", "gibier", "volaille", "porc",
 const niveauAccord = (n) => n >= 75 ? "Accord parfait" : n >= 55 ? "Très bon accord" : n >= 35 ? "Bon accord" : "Accord possible";
 
 async function pageCeSoir(main) {
-  let plat = "", texte = "", couleur = "", demande = 0;
+  let plat = "", texte = "", couleur = "", statut = "", demande = 0;
   const icones = REF.plats_icones || {};
+  // les vins à garder ne sont jamais proposés : inutile de les offrir dans le filtre
+  const { trop_jeune, ...maturites } = REF.statuts;
+  const maturitesAccord = { "declin,apogee,a_boire": "✓ Prêts à boire", "urgent,depasse": "⚠ À boire vite ou dépassés", ...maturites };
   main.innerHTML = `${enTete("Accords", "Mets &amp; Vins")}
     <p class="muted">Que mangez-vous ? La cave classe ses bouteilles de la mieux accordée à la moins accordée, et à accord égal, celles à boire en priorité.</p>
     <form class="accord-libre" id="accord-libre" role="search">
@@ -2799,7 +2802,8 @@ async function pageCeSoir(main) {
         <span class="fumee" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="emoji" aria-hidden="true">${icones[k] || "🍽️"}</span><span class="nom">${esc(l)}</span></button>`).join("")}
     </div>
-    <div class="filtres filtre-couleur" style="max-width:280px"><select id="couleur" aria-label="Couleur">${options(REF.couleurs, "", "Toutes couleurs")}</select></div>
+    <div class="filtres filtre-couleur" style="max-width:580px"><select id="couleur" aria-label="Couleur">${options(REF.couleurs, "", "Toutes couleurs")}</select>
+      <select id="statut-accord" aria-label="Maturité">${options(maturitesAccord, "", "Toutes maturités")}</select></div>
     <div id="suggestions" class="suggestions-liste"></div>`;
   const charger = async () => {
     const ici = ++demande;  // une réponse arrivée après une recherche plus récente est ignorée
@@ -2807,7 +2811,7 @@ async function pageCeSoir(main) {
     if (texte) zone.innerHTML = `<div class="carte vide attente-accord"><span class="surtitre">Recherche</span>Le sommelier parcourt votre cave…</div>`;
     let res, repli = null;
     try {
-      const rep = await api("GET", "suggestion?" + new URLSearchParams(texte ? { texte, couleur, limite: 5, details: 1 } : { plat, couleur, limite: 10 }));
+      const rep = await api("GET", "suggestion?" + new URLSearchParams(texte ? { texte, couleur, statut, limite: 5, details: 1 } : { plat, couleur, statut, limite: 10 }));
       if (Array.isArray(rep)) res = rep; else { res = rep.suggestions; repli = rep.repli; }
     } catch (e) {
       if (ici === demande) { zone.innerHTML = ""; toast(e.message, true); }
@@ -2855,6 +2859,7 @@ async function pageCeSoir(main) {
   // champ vidé (croix du champ de recherche) : retour à la liste sans plat
   $("#plat-libre", main).addEventListener("search", (e) => { if (!e.target.value && texte) { texte = ""; charger(); } });
   $("#couleur", main).onchange = (e) => { couleur = e.target.value; charger(); };
+  $("#statut-accord", main).onchange = (e) => { statut = e.target.value; charger(); };
   await charger();
 }
 

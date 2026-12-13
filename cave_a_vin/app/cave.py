@@ -1198,13 +1198,13 @@ def _accord(regle, vin):
     return min(note, 100), raisons
 
 
-def suggerer(db, plat=None, couleur=None, limite=5):
+def suggerer(db, plat=None, couleur=None, limite=5, statut=None):
     plat = PLATS_ALIAS.get(plat, plat)
     if plat and plat not in PLATS:
         raise ErreurAPI("Plat inconnu")
     regle = PLATS.get(plat) if plat else None
     resultats = []
-    for vin in lister_vins(db, {"stock": "1", "couleur": couleur or ""}):
+    for vin in lister_vins(db, {"stock": "1", "couleur": couleur or "", "statut": statut or ""}):
         if vin["statut"] == "trop_jeune":
             continue
         maturite = BONUS_MATURITE.get(vin["statut"], 0) + (1 if vin["favori"] else 0)
@@ -1222,9 +1222,11 @@ def suggerer(db, plat=None, couleur=None, limite=5):
     return resultats[:max(1, min(int(limite or 5), 50))]
 
 
-def vins_buvables(db, couleur=None):
-    """Vins en stock qui ne sont pas trop jeunes : ceux que la cave peut proposer pour un repas."""
-    return [v for v in lister_vins(db, {"stock": "1", "couleur": couleur or ""}) if v["statut"] != "trop_jeune"]
+def vins_buvables(db, couleur=None, statut=None):
+    """Vins en stock qui ne sont pas trop jeunes : ceux que la cave peut proposer pour un repas.
+    « statut » : une ou plusieurs maturités séparées par des virgules (« a_boire,apogee »)."""
+    filtres = {"stock": "1", "couleur": couleur or "", "statut": statut or ""}
+    return [v for v in lister_vins(db, filtres) if v["statut"] != "trop_jeune"]
 
 
 # mots trop courants dans un plat tapé à la main pour servir d'indice d'accord

@@ -89,6 +89,20 @@ class TestAccordsLibres(BaseTest):
             rep = self.appel("GET", "api/suggestion?texte=magret&details=1", attendu=200)
         self.assertIsNone(rep["repli"])
 
+    def test_filtre_de_maturite(self):
+        self.creer_cave_test()
+        annee = cave.annee_courante()
+        self.creer_vin(nom="Vieux Cahors", appellation="Cahors", accords="Magret", garde_debut=annee - 15,
+                       garde_apogee=annee - 8, garde_fin=annee - 1)
+        statuts = {s["vin"]["nom"]: s["vin"]["statut"] for s in self.appel("GET", "api/suggestion?texte=magret", attendu=200)}
+        self.assertIn("Vieux Cahors", statuts)
+        filtre = ",".join(v for v in statuts.values() if v != statuts["Vieux Cahors"])
+        noms = [s["vin"]["nom"] for s in self.appel("GET", f"api/suggestion?texte=magret&statut={filtre}", attendu=200)]
+        self.assertNotIn("Vieux Cahors", noms)
+        self.assertIn("Madiran", noms)
+        noms = [s["vin"]["nom"] for s in self.appel("GET", f"api/suggestion?plat=canard&statut={statuts['Vieux Cahors']}", attendu=200)]
+        self.assertEqual(noms, ["Vieux Cahors"])
+
     def test_le_plat_de_la_liste_marche_toujours(self):
         self.creer_cave_test()
         noms = [s["vin"]["nom"] for s in self.appel("GET", "api/suggestion?plat=fruits_de_mer", attendu=200)]
