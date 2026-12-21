@@ -1,5 +1,13 @@
 # Journal des modifications
 
+## 1.33.0
+
+- **Autre millésime d'un même vin** : bouton « Autre millésime » dans la fiche d'un vin. La fiche et les photos sont
+  reprises, seule l'année change ; la garde est décalée d'autant d'années, puis on range directement les bouteilles.
+- **Capteurs de température et d'humidité par cave** : chaque cave (frigo, cave de service…) peut avoir ses propres
+  capteurs Home Assistant et sa température idéale. L'accueil affiche une ligne par cave, et le plan la température de
+  la cave. Sans capteur à elle, une cave utilise ceux des Réglages.
+
 ## 1.32.0
 
 - **Valeur des vins plus juste, toute seule** :
