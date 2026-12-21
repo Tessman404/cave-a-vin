@@ -1340,3 +1340,10 @@ html.camera-ouverte, html.camera-ouverte body { overflow: hidden; }
 .casier-couleurs { display: inline-flex; gap: 2px; align-items: center; margin: 0 4px; }
 .casier-couleurs .pastille { width: 9px; height: 9px; }
 .hors-couleur { display: block; color: var(--danger); }
+/* climat de plusieurs caves (cave + frigo…) : une ligne par cave, nommée (1.33) */
+.climat-caves { display: grid; gap: 8px; margin: 18px 0 0; }
+.climat-caves .climat-bandeau { margin: 0; align-items: center; }
+.climat-nom { min-width: 7em; font: 600 .7rem var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--nuit-texte-2); }
+.climat-cave { margin-top: 10px; }
+.climat-cave .mesure-climat { background: var(--nuit, #1d1418); }
+.capteurs-cave h3 { font-size: 1rem; }

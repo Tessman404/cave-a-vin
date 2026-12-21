@@ -130,6 +130,28 @@ def _creer_vin(app, req):
     return vin, 201
 
 
+@route("POST", r"api/vins/(\d+)/autre-millesime")
+def _autre_millesime(app, req, vin_id):
+    """Même vin, autre année : la fiche et les photos sont reprises, la garde est réestimée pour ce millésime."""
+    vin = cave.autre_millesime(app.db, int(vin_id), req.json())
+    source = app.db.one("SELECT photo, photo_originale, photo_verso FROM vins WHERE id = ?", (int(vin_id),))
+    noms = {}
+    for champ in ("photo", "photo_originale", "photo_verso"):
+        chemin = _fichier_photo(app, source[champ])
+        if chemin and chemin.exists():
+            noms[champ] = noms.get(source[champ]) or f"vin-{vin['id']}-{os.urandom(4).hex()}{'-verso' if champ == 'photo_verso' else ''}.jpg"
+            if not (app.photos / noms[champ]).exists():
+                (app.photos / noms[champ]).write_bytes(chemin.read_bytes())
+            noms[source[champ]] = noms[champ]  # photo affichée = photo d'origine : un seul fichier
+    if any(c in noms for c in ("photo", "photo_originale", "photo_verso")):
+        with app.db.transaction() as conn:
+            conn.execute("UPDATE vins SET photo = ?, photo_originale = ?, photo_verso = ? WHERE id = ?",
+                         (noms.get("photo"), noms.get("photo_originale"), noms.get("photo_verso"), vin["id"]))
+        vin = cave.lire_vin(app.db, vin["id"])
+    app.planificateur.estimer_en_arriere_plan(vin["id"])
+    return vin, 201
+
+
 @route("GET", r"api/vins/(\d+)")
 def _vin(app, req, vin_id):
     return cave.lire_vin(app.db, int(vin_id))
@@ -636,7 +658,7 @@ def _test_notification(app, req):
 
 @route("GET", "api/ha/climat")
 def _climat(app, req):
-    return ha.climat(app.reglages())
+    return ha.climat(app.reglages(), cave.caves_avec_capteurs(app.db))
 
 
 @route("GET", "api/ha/capteurs")
@@ -667,7 +689,7 @@ def _filtre(app, req, cave_id):
 def _resume_ha(app, req):
     """Tout ce dont l'intégration Home Assistant a besoin, en un seul appel."""
     stats = cave.statistiques(app.db)
-    stats["climat"] = ha.climat(app.reglages())
+    stats["climat"] = ha.climat(app.reglages(), cave.caves_avec_capteurs(app.db))
     stats["version"] = __version__
     return stats
 

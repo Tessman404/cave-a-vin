@@ -97,12 +97,16 @@ def _nombre(v):
         return None
 
 
-def climat(reglages, cache_secondes=30):
+def climat(reglages, caves=(), cache_secondes=30):
+    """Climat de la cave (capteurs des Réglages) et, dans « caves », celui de chaque cave qui a ses propres capteurs
+    (frigo, cave de service…) ; une cave sans température idéale à elle prend celle des Réglages."""
     url, jeton = connexion(reglages)
     if not url:
         return {"configure": False}
+    caves = [dict(c) for c in caves]
     cle = (url, reglages.get("capteur_temperature"), reglages.get("capteur_humidite"),
-           reglages.get("temp_min"), reglages.get("temp_max"), reglages.get("hum_min"), reglages.get("hum_max"))
+           reglages.get("temp_min"), reglages.get("temp_max"), reglages.get("hum_min"), reglages.get("hum_max"),
+           tuple(tuple(sorted(c.items())) for c in caves))
     if _cache["cle"] == cle and time.time() - _cache["quand"] < cache_secondes:
         return _cache["valeur"]
     valeur = {
@@ -111,7 +115,16 @@ def climat(reglages, cache_secondes=30):
                                _nombre(reglages.get("temp_min")), _nombre(reglages.get("temp_max"))),
         "humidite": _mesure(url, jeton, reglages.get("capteur_humidite"),
                             _nombre(reglages.get("hum_min")), _nombre(reglages.get("hum_max"))),
+        "caves": [{
+            "id": c["id"], "nom": c["nom"],
+            "temperature": _mesure(url, jeton, c["capteur_temperature"],
+                                   c["temp_min"] if c["temp_min"] is not None else _nombre(reglages.get("temp_min")),
+                                   c["temp_max"] if c["temp_max"] is not None else _nombre(reglages.get("temp_max"))),
+            "humidite": _mesure(url, jeton, c["capteur_humidite"],
+                                _nombre(reglages.get("hum_min")), _nombre(reglages.get("hum_max"))),
+        } for c in caves],
     }
+    valeur["configure"] = valeur["configure"] or bool(caves)
     _cache.update(cle=cle, quand=time.time(), valeur=valeur)
     return valeur
 

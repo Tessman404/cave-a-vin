@@ -398,6 +398,33 @@ def creer_vin(db, data):
     return lire_vin(db, vin_id)
 
 
+# repris d'un vin vers son autre millésime ; la garde, la valeur, le code-barres et les notes du jour ne le sont pas
+CHAMPS_AUTRE_MILLESIME = ("nom", "domaine", "appellation", "region", "pays", "couleur", "cepages", "format",
+                          "fournisseur", "accords", "notes", "degre", "prix_achat")
+
+
+def autre_millesime(db, vin_id, data):
+    """Crée la fiche du même vin pour un autre millésime (même étiquette, seule l'année change), sans bouteille."""
+    source = lire_vin(db, vin_id, details=False)
+    millesime = _entier(data.get("millesime"), "millesime")
+    if millesime is not None and millesime == source["millesime"]:
+        raise ErreurAPI("Ce millésime est déjà celui de ce vin : utilisez « Ajouter des bouteilles »")
+    copie = {c: source[c] for c in CHAMPS_AUTRE_MILLESIME}
+    copie["millesime"] = millesime
+    if data.get("prix_achat") not in (None, ""):
+        copie["prix_achat"] = data["prix_achat"]
+    ecart = millesime - source["millesime"] if millesime and source["millesime"] else None
+    if ecart is not None and source["garde_fin"]:
+        # même vin : sa fenêtre de garde se décale d'autant d'années que le millésime
+        copie.update({c: source[c] + ecart if source[c] else None for c in CHAMPS_GARDE})
+    else:
+        g = estimer_garde(copie["couleur"] or "rouge", millesime, copie["region"] or "", copie["appellation"] or "",
+                          _reel(copie.get("prix_achat"), "prix_achat"))
+        copie.update({c: g.get(c) for c in CHAMPS_GARDE})
+    copie["garde_source"] = "estimation"
+    return creer_vin(db, copie)
+
+
 def modifier_vin(db, vin_id, data):
     actuel = lire_vin(db, vin_id, details=False)
     vin = nettoyer_vin(data, partiel=True)
@@ -953,6 +980,25 @@ def couleur_prevue(casier, couleur):
     return not prevues or couleur in prevues.split(",")
 
 
+def _capteurs_cave(conn, cave_id, data):
+    """Capteurs de température / humidité d'une cave principale et sa température idéale (1.33)."""
+    for champ in ("capteur_temperature", "capteur_humidite"):
+        if champ in data:
+            valeur = str(data.get(champ) or "").strip()
+            if valeur and not re.fullmatch(r"sensor\.[a-z0-9_]+", valeur):
+                raise ErreurAPI("Capteur invalide : choisissez une entité sensor.…")
+            conn.execute(f"UPDATE caves SET {champ} = ? WHERE id = ?", (valeur, cave_id))
+    for champ in ("temp_min", "temp_max"):
+        if champ in data:
+            conn.execute(f"UPDATE caves SET {champ} = ? WHERE id = ?", (_reel(data.get(champ), champ), cave_id))
+
+
+def caves_avec_capteurs(db):
+    """Caves principales qui ont leurs propres capteurs, pour le climat affiché à l'accueil et sur le plan."""
+    return db.all("""SELECT id, nom, capteur_temperature, capteur_humidite, temp_min, temp_max FROM caves
+                     WHERE parent_id IS NULL AND (capteur_temperature != '' OR capteur_humidite != '') ORDER BY id""")
+
+
 def creer_cave(db, data):
     nom = (data.get("nom") or "").strip()
     etagere = data.get("parent_id") not in (None, "", 0, "0")
@@ -972,6 +1018,8 @@ def creer_cave(db, data):
             cur = conn.execute("INSERT INTO caves (nom, rangees, colonnes, description, created_at, refrigere, disposition) VALUES (?, ?, ?, ?, ?, ?, ?)",
                                (nom, rangees, colonnes, description, maintenant(), refrigere, disposition))
         conn.execute("UPDATE caves SET couleurs = ? WHERE id = ?", (couleurs, cur.lastrowid))
+        if not etagere:
+            _capteurs_cave(conn, cur.lastrowid, data)
     return lire_cave(db, cur.lastrowid)
 
 
@@ -1040,6 +1088,8 @@ def modifier_cave(db, cave_id, data):
                          (1 if data["refrigere"] in (True, 1, "1", "true", "oui") else 0, cave_id))
         if "couleurs" in data:
             conn.execute("UPDATE caves SET couleurs = ? WHERE id = ?", (nettoyer_couleurs(data["couleurs"]), cave_id))
+        if not actuelle["parent_id"]:
+            _capteurs_cave(conn, cave_id, data)
         if not actuelle["parent_id"] and "nom_casier" in data:
             conn.execute("UPDATE caves SET nom_casier = ? WHERE id = ?", ((data.get("nom_casier") or "").strip()[:60], cave_id))
         if actuelle["parent_id"] and data.get("position") in POSITIONS:

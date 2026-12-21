@@ -185,6 +185,27 @@ class TestCave(BaseTest):
         vin2 = self.creer_vin(nom="Hors cave", quantite=1)
         self.assertEqual([b["lieu"] for b in self.appel("GET", f"api/vins/{vin2['id']}")["bouteilles"]], ["non rangée"])
 
+    def test_autre_millesime(self):
+        """Même vin, autre année : la fiche est reprise, la garde se décale, aucune bouteille n'est ajoutée."""
+        vin = self.appel("POST", "api/vins", {"nom": "Muscadet Clos X", "domaine": "Dom. Y", "couleur": "blanc",
+                                               "millesime": 2025, "garde_debut": 2026, "garde_apogee": 2028,
+                                               "garde_fin": 2030, "prix_achat": 9, "quantite": 2}, attendu=201)
+        copie = self.appel("POST", f"api/vins/{vin['id']}/autre-millesime", {"millesime": "2026", "prix_achat": "10"}, attendu=201)
+        self.assertNotEqual(copie["id"], vin["id"])
+        self.assertEqual((copie["nom"], copie["domaine"], copie["couleur"], copie["millesime"]), ("Muscadet Clos X", "Dom. Y", "blanc", 2026))
+        self.assertEqual((copie["garde_debut"], copie["garde_apogee"], copie["garde_fin"]), (2027, 2029, 2031))
+        self.assertEqual((copie["prix_achat"], copie["stock"]), (10.0, 0))
+        self.appel("POST", f"api/vins/{vin['id']}/autre-millesime", {"millesime": "2025"}, attendu=400)
+
+    def test_capteurs_par_cave(self):
+        """Une deuxième cave (frigo) peut avoir ses propres capteurs et sa température idéale."""
+        c = self.appel("POST", "api/caves", {"nom": "Frigo", "rangees": 2, "colonnes": 3, "capteur_temperature": "sensor.frigo_temp",
+                                              "temp_min": "4", "temp_max": "8"}, attendu=201)
+        self.assertEqual((c["capteur_temperature"], c["temp_min"], c["temp_max"]), ("sensor.frigo_temp", 4.0, 8.0))
+        c = self.appel("PUT", f"api/caves/{c['id']}", {"nom": "Frigo", "capteur_temperature": "", "capteur_humidite": "sensor.frigo_hum", "temp_min": ""}, attendu=200)
+        self.assertEqual((c["capteur_temperature"], c["capteur_humidite"], c["temp_min"]), ("", "sensor.frigo_hum", None))
+        self.appel("PUT", f"api/caves/{c['id']}", {"nom": "Frigo", "capteur_temperature": "rm -rf"}, attendu=400)
+
     def test_noter_une_sortie_apres_coup(self):
         """#29 : une sortie peut être notée (ou sa note corrigée) plus tard, depuis l'historique."""
         vin = self.creer_vin(quantite=2)

@@ -439,6 +439,13 @@ const I18N = (() => {
     "accès refusé, ou bloqué dans le panneau Home Assistant": "access denied, or blocked in the Home Assistant panel", "bloquée par le navigateur": "blocked by the browser",
     "aucune caméra trouvée": "no camera found", "caméra déjà utilisée par une autre application": "camera already in use by another app",
     "caméra non compatible": "incompatible camera",
+    // 1.33
+    "Autre millésime": "Another vintage", "Même vin, même étiquette, autre année": "Same wine, same label, another year",
+    "La fiche et les photos de ce vin sont reprises : seule l'année change. La garde est recalculée pour ce millésime.": "This wine's details and photos are copied: only the year changes. The drinking window is recalculated for this vintage.",
+    "Ce millésime est déjà celui de ce vin : utilisez « Ajouter des bouteilles »": "This is already this wine's vintage: use “Add bottles”",
+    "Capteurs de cette cave": "Sensors for this cellar", "Ceux des Réglages": "Those in Settings", "Celle des Réglages": "As in Settings",
+    "Facultatif : pour un frigo ou une deuxième cave qui a son propre thermomètre dans Home Assistant. Sinon, ce sont les capteurs des Réglages.": "Optional: for a fridge or a second cellar with its own thermometer in Home Assistant. Otherwise, the sensors in Settings are used.",
+    "Capteur invalide : choisissez une entité sensor.…": "Invalid sensor: choose a sensor.… entity",
     // 1.28
     "Noter": "Rate", "Dégustation": "Tasting", "Note enregistrée": "Rating saved", "Seule une sortie peut être notée": "Only a removal can be rated",
     "IA pour lire les étiquettes": "AI for reading labels", "IA de secours pour les étiquettes (si la première échoue ou est surchargée)": "Backup AI for labels (if the first one fails or is overloaded)",
@@ -861,6 +868,13 @@ const I18N = (() => {
     "accès refusé, ou bloqué dans le panneau Home Assistant":"accesso negato, o bloccato nel pannello di Home Assistant", "bloquée par le navigateur":"bloccata dal browser",
     "aucune caméra trouvée":"nessuna fotocamera trovata", "caméra déjà utilisée par une autre application":"fotocamera già usata da un'altra app",
     "caméra non compatible":"fotocamera non compatibile",
+    // 1.33
+    "Autre millésime":"Altra annata", "Même vin, même étiquette, autre année":"Stesso vino, stessa etichetta, altro anno",
+    "La fiche et les photos de ce vin sont reprises : seule l'année change. La garde est recalculée pour ce millésime.":"La scheda e le foto di questo vino vengono riprese: cambia solo l'anno. Il periodo di consumo viene ricalcolato per questa annata.",
+    "Ce millésime est déjà celui de ce vin : utilisez « Ajouter des bouteilles »":"È già l'annata di questo vino: usa «Aggiungi bottiglie»",
+    "Capteurs de cette cave":"Sensori di questa cantina", "Ceux des Réglages":"Quelli delle Impostazioni", "Celle des Réglages":"Come nelle Impostazioni",
+    "Facultatif : pour un frigo ou une deuxième cave qui a son propre thermomètre dans Home Assistant. Sinon, ce sont les capteurs des Réglages.":"Facoltativo: per un frigo o una seconda cantina con un proprio termometro in Home Assistant. Altrimenti si usano i sensori delle Impostazioni.",
+    "Capteur invalide : choisissez une entité sensor.…":"Sensore non valido: scegli un'entità sensor.…",
     // 1.28
     "Noter":"Valuta", "Dégustation":"Degustazione", "Note enregistrée":"Voto salvato", "Seule une sortie peut être notée":"Solo un'uscita può essere valutata",
     "IA pour lire les étiquettes":"IA per leggere le etichette", "IA de secours pour les étiquettes (si la première échoue ou est surchargée)":"IA di riserva per le etichette (se la prima fallisce o è sovraccarica)",
