@@ -607,11 +607,45 @@ def _suggestion(app, req):
         limite = int(req.query.get("limite", 5))
     except ValueError:
         raise ErreurAPI("Limite invalide")
-    res = cave.suggerer(app.db, req.query.get("plat") or None, req.query.get("couleur") or None, limite)
+    texte = " ".join((req.query.get("texte") or "").split())[:200]
+    repli, statut = None, req.query.get("statut") or None
+    if texte:
+        res, repli = _suggestion_libre(app, texte, req.query.get("couleur") or None, limite, statut)
+    else:
+        res = cave.suggerer(app.db, req.query.get("plat") or None, req.query.get("couleur") or None, limite, statut)
     lieux = cave.emplacements(app.db, [r["vin"]["id"] for r in res])
     for r in res:
         r["vin"]["emplacements"] = lieux.get(r["vin"]["id"], [])
-    return res
+    # « details=1 » (interface) : la liste et, si l'IA n'a pas pu répondre, pourquoi ; sinon la liste seule (scripts, HA)
+    return {"suggestions": res, "repli": repli} if req.query.get("details") == "1" else res
+
+
+def _suggestion_libre(app, texte, couleur, limite, statut=None):
+    """Accords pour un plat tapé librement : l'IA de Home Assistant choisit parmi les vins de la cave ; sans IA (ou si
+    elle échoue), recherche par mots-clés. Chaque résultat indique sa « source » : « ia » ou « mots ».
+    Renvoie (résultats, repli) : repli = pourquoi l'IA n'a pas servi, None si elle a répondu (ou s'il n'y a aucun vin)."""
+    vins = cave.vins_buvables(app.db, couleur, statut)
+    # les vins à boire en priorité d'abord : ce sont eux que l'IA voit si la cave est très grande
+    vins.sort(key=lambda v: (-cave.BONUS_MATURITE.get(v["statut"], 0), v["garde_fin"] or 9999))
+    reglages = app.reglages()
+    possible = ia.etat(reglages, image=False)
+    repli = None
+    if vins and possible["possible"]:
+        try:
+            choix = ia.accords_libres(reglages, texte, vins, nombre=min(max(limite, 1), ia.ACCORDS_MAX))
+        except ia.IAErreur as e:
+            log.warning("Accord mets-vins par l'IA impossible, recherche par mots-clés : %s", e)
+            detail = str(e)
+            repli = ("quota de l'IA dépassé, réessayez plus tard" if "429" in detail or "quota" in detail.lower()
+                     else detail[:160])
+        else:
+            par_id = {v["id"]: v for v in vins}
+            return [{"score": len(choix) - i, "accord": None, "rang": i + 1, "source": "ia",
+                     "raisons": [r for r in (raison, par_id[vin_id]["statut_label"]) if r], "vin": par_id[vin_id]}
+                    for i, (vin_id, raison) in enumerate(choix)], None
+    elif vins:
+        repli = possible["raison"]
+    return cave.suggerer_texte(app.db, texte, limite=limite, vins=vins), repli
 
 
 @route("GET", "api/reglages")

@@ -437,3 +437,68 @@ def estimer_valeur(reglages, vin, annee_achat, timeout=90, avis=AVIS_VALEUR, ave
         raise erreur or IAErreur("L'IA n'a pas donné de valeur exploitable")
     probable, bas, haut = (statistics.median(a[i] for a in avis_recus) for i in range(3))
     return {"valeur": round(probable, 2), "min": round(min(bas, probable), 2), "max": round(max(haut, probable), 2)}
+
+
+# --------------------------------------------------------------------------- accords pour un plat tapé librement
+
+INSTRUCTIONS_ACCORD = (
+    "Tu es sommelier. Le plat du repas est : « {plat} ».\n"
+    "Voici les vins disponibles dans la cave (chaque ligne commence par son numéro) :\n{liste}\n\n"
+    "Choisis parmi CES SEULS vins les {nombre} meilleurs accords avec ce plat, du meilleur au moins bon. N'invente "
+    "aucun vin et n'utilise que les numéros de la liste. Tiens compte de la sauce, de la garniture et du mode de "
+    "cuisson ; à accord égal, préfère un vin à boire en priorité. Si un vin ne convient vraiment pas, ne le cite pas, "
+    "quitte à en donner moins. Pour chaque vin, donne en une phrase courte, {langue}, la raison de l'accord."
+)
+ACCORDS_MAX = 5
+VINS_MAX_ACCORD = 150  # au-delà, la liste envoyée à l'IA serait trop longue : on garde les vins à boire en priorité
+
+
+def structure_accord(nombre=ACCORDS_MAX):
+    structure = {}
+    for i in range(1, nombre + 1):
+        structure[f"vin_{i}"] = {"description": f"Numéro du vin n°{i} dans la liste" + ("" if i == 1 else ", vide s'il n'y en a pas"),
+                                 "required": i == 1, "selector": NOMBRE}
+        structure[f"raison_{i}"] = {"description": f"Raison de l'accord du vin n°{i}, en une phrase",
+                                    "required": i == 1, "selector": TEXTE}
+    return structure
+
+
+def ligne_vin_accord(vin):
+    morceaux = [vin["nom"] + (f" {vin['millesime']}" if vin.get("millesime") else "")]
+    for cle in ("domaine", "couleur_label", "appellation", "region", "cepages"):
+        if vin.get(cle) and vin[cle] not in morceaux[0]:
+            morceaux.append(str(vin[cle]))
+    morceaux.append(f"maturité : {vin.get('statut_label') or 'inconnue'}")
+    if vin.get("accords"):
+        morceaux.append(f"accords conseillés : {vin['accords']}")
+    return f"{vin['id']}. " + " · ".join(morceaux)
+
+
+def accords_libres(reglages, plat, vins, nombre=ACCORDS_MAX, timeout=60):
+    """Demande à l'IA les meilleurs vins de la cave pour un plat tapé librement.
+    Renvoie [(vin_id, raison)] dans l'ordre de l'IA, limité aux vins fournis (les numéros inventés sont écartés)."""
+    possible = etat(reglages, image=False)
+    if not possible["possible"]:
+        raise IAErreur(possible["raison"])
+    plat = " ".join(str(plat or "").split())[:200]
+    if not plat or not vins:
+        return []
+    vins = vins[:VINS_MAX_ACCORD]
+    nombre = max(1, min(int(nombre), ACCORDS_MAX))
+    donnees = _appeler(reglages, {
+        "task_name": "Accord mets-vins",
+        "instructions": INSTRUCTIONS_ACCORD.format(plat=plat, liste="\n".join(ligne_vin_accord(v) for v in vins),
+                                                   nombre=nombre, langue=langue_texte(reglages)),
+        "structure": structure_accord(nombre),
+    }, timeout, usage="garde")
+    connus, choix = {v["id"] for v in vins}, []
+    for i in range(1, nombre + 1):
+        try:
+            vin_id = int(float(donnees.get(f"vin_{i}")))
+        except (TypeError, ValueError):
+            continue
+        if vin_id in connus and vin_id not in (c[0] for c in choix):
+            choix.append((vin_id, str(donnees.get(f"raison_{i}") or "").strip()[:300]))
+    if not choix:
+        raise IAErreur("L'IA n'a proposé aucun vin de la cave")
+    return choix

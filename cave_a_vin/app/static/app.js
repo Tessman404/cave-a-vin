@@ -760,6 +760,7 @@ async function pageVins(main) {
     <div class="filtres">
       <label class="recherche">${ic("recherche")}<input type="search" name="q" placeholder="Nom, domaine, appellation, cépage, millésime…" value="${esc(filtresVins.q)}" aria-label="Rechercher"></label>
       <select name="statut" aria-label="Garde">${options(statuts, filtresVins.statut, "Toutes gardes")}</select>
+      <select name="region" aria-label="Région">${options(Object.fromEntries([...new Set([...(REF.autocompletion?.regions || []), filtresVins.region].filter(Boolean))].sort((a, b) => a.localeCompare(b, "fr")).map((r) => [r, r])), filtresVins.region, "Toutes régions")}</select>
       <select name="cave_id" aria-label="Cave">${options(Object.fromEntries(caves.filter((c) => !c.parent_id).map((c) => [c.id, c.nom])), filtresVins.cave_id, "Toutes caves")}</select>
       <select name="stock" aria-label="Stock">${options({ 1: "En cave", 0: "Épuisés", all: "Tous" }, filtresVins.stock)}</select>
       <select name="tri" aria-label="Tri">${options({ nom: "Tri : nom", millesime: "Tri : millésime", region: "Tri : région", garde: "Tri : à boire en premier", stock: "Tri : quantité", valeur: "Tri : valeur", recent: "Tri : derniers ajouts" }, filtresVins.tri)}</select>
@@ -2855,41 +2856,81 @@ const PLATS_CHAUDS = ["boeuf", "agneau", "canard", "gibier", "volaille", "porc",
 const niveauAccord = (n) => n >= 75 ? "Accord parfait" : n >= 55 ? "Très bon accord" : n >= 35 ? "Bon accord" : "Accord possible";
 
 async function pageCeSoir(main) {
-  let plat = "", couleur = "";
+  let plat = "", texte = "", couleur = "", statut = "", demande = 0;
   const icones = REF.plats_icones || {};
+  // les vins à garder ne sont jamais proposés : inutile de les offrir dans le filtre
+  const { trop_jeune, ...maturites } = REF.statuts;
+  const maturitesAccord = { "declin,apogee,a_boire": "✓ Prêts à boire", "urgent,depasse": "⚠ À boire vite ou dépassés", ...maturites };
   main.innerHTML = `${enTete("Accords", "Mets &amp; Vins")}
     <p class="muted">Que mangez-vous ? La cave classe ses bouteilles de la mieux accordée à la moins accordée, et à accord égal, celles à boire en priorité.</p>
+    <form class="accord-libre" id="accord-libre" role="search">
+      <label class="recherche">${ic("recherche")}<input type="search" id="plat-libre" maxlength="200" placeholder="Votre plat : magret aux cerises, raclette, sushis…" aria-label="Votre plat" autocomplete="off" enterkeyhint="search"></label>
+      <button class="bouton primaire" type="submit">Trouver le vin</button>
+    </form>
+    <p class="muted petit-texte">Ou choisissez un type de plat :</p>
     <div class="plats-tuiles" id="plats" role="group" aria-label="Plat">
       ${Object.entries(REF.plats).map(([k, l]) => `<button type="button" class="tuile-plat${PLATS_CHAUDS.includes(k) ? " chaud" : ""}" data-plat="${k}" aria-pressed="false">
         <span class="fumee" aria-hidden="true"><i></i><i></i><i></i></span>
         <span class="emoji" aria-hidden="true">${icones[k] || "🍽️"}</span><span class="nom">${esc(l)}</span></button>`).join("")}
     </div>
-    <div class="filtres filtre-couleur" style="max-width:280px"><select id="couleur" aria-label="Couleur">${options(REF.couleurs, "", "Toutes couleurs")}</select></div>
+    <div class="filtres filtre-couleur" style="max-width:580px"><select id="couleur" aria-label="Couleur">${options(REF.couleurs, "", "Toutes couleurs")}</select>
+      <select id="statut-accord" aria-label="Maturité">${options(maturitesAccord, "", "Toutes maturités")}</select></div>
     <div id="suggestions" class="suggestions-liste"></div>`;
   const charger = async () => {
-    const res = await api("GET", "suggestion?" + new URLSearchParams({ plat, couleur, limite: 10 }));
-    $("#suggestions", main).innerHTML = res.length ? res.map((s, i) => `
-      <div class="carte suggestion-vin${i === 0 && plat ? " meilleure" : ""}">
+    const ici = ++demande;  // une réponse arrivée après une recherche plus récente est ignorée
+    const zone = $("#suggestions", main);
+    if (texte) zone.innerHTML = `<div class="carte vide attente-accord"><span class="surtitre">Recherche</span>Le sommelier parcourt votre cave…</div>`;
+    let res, repli = null;
+    try {
+      const rep = await api("GET", "suggestion?" + new URLSearchParams(texte ? { texte, couleur, statut, limite: 5, details: 1 } : { plat, couleur, statut, limite: 10 }));
+      if (Array.isArray(rep)) res = rep; else { res = rep.suggestions; repli = rep.repli; }
+    } catch (e) {
+      if (ici === demande) { zone.innerHTML = ""; toast(e.message, true); }
+      return;
+    }
+    if (ici !== demande) return;
+    const choisi = plat || texte;
+    const avis = repli ? `<div class="carte repli-accord petit-texte"><span class="surtitre">IA indisponible</span>${esc(repli)}. Recherche par mots-clés à la place.</div>` : "";
+    zone.innerHTML = avis + (res.length ? res.map((s, i) => `
+      <div class="carte suggestion-vin${i === 0 && choisi ? " meilleure" : ""}">
         <a class="photo-vin" href="#/vins/${s.vin.id}" aria-hidden="true" tabindex="-1">${vignetteVin(s.vin, "mini")}</a>
         <div class="grandit">
           ${s.accord != null ? `<div class="accord"><span class="jauge"><span style="width:${s.accord}%"></span></span>${niveauAccord(s.accord)}</div>` : ""}
+          ${s.source === "ia" ? `<div class="accord">${i === 0 ? "Meilleur choix" : `Choix n° ${s.rang}`}<span class="source-accord">Sommelier IA</span></div>` : ""}
           <a class="titre" href="#/vins/${s.vin.id}">${titreVin(s.vin)}</a>
           <div class="muted petit-texte">${sousTitre(s.vin)}</div>
-          <div class="petit-texte raisons">${s.raisons.map(esc).join(" · ")}</div>
+          ${choisi ? `<div class="statut-accord">${badgeStatut(s.vin.statut)}</div>` : ""}
+          ${s.source === "ia" && s.raisons.length > 1 ? `<div class="petit-texte raison-ia">${esc(s.raisons[0])}</div>` : ""}
+          <div class="petit-texte raisons">${(s.source === "ia" && s.raisons.length > 1 ? s.raisons.slice(1) : s.raisons).filter((r) => !choisi || r !== s.vin.statut_label).map(esc).join(" · ")}${s.source === "mots" ? `<span class="source-accord">Mots-clés</span>` : ""}</div>
         </div>
         <div class="cote"><span class="qte">×${s.vin.stock}</span><button class="bouton petit primaire" data-i="${i}">${ic("soir")} Déguster / sortir</button></div>
       </div>`).join("")
-      : `<div class="carte vide"><span class="surtitre">Aucun accord</span>Aucune bouteille prête à boire ne s'accorde avec ce plat. Essayez une autre couleur ou un autre plat.</div>`;
+      : `<div class="carte vide"><span class="surtitre">Aucun accord</span>Aucune bouteille prête à boire ne s'accorde avec ce plat. Essayez une autre couleur ou un autre plat.</div>`);
     $$("[data-i]", main).forEach((b) => (b.onclick = () => dialogueSortie(res[+b.dataset.i].vin, null, charger)));
   };
   $("#plats", main).addEventListener("click", (e) => {
     const b = e.target.closest("[data-plat]");
     if (!b) return;
     plat = b.classList.contains("actif") ? "" : b.dataset.plat;  // retoucher le plat le désélectionne
-    $$("#plats .tuile-plat", main).forEach((x) => { const on = x.dataset.plat === plat; x.classList.toggle("actif", on); x.setAttribute("aria-pressed", on); });
+    texte = "";
+    $("#plat-libre", main).value = "";
+    marquerPlat();
     charger().then(() => { if (plat && window.innerWidth < 761) $("#suggestions", main).scrollIntoView({ behavior: "smooth", block: "start" }); });
   });
+  const marquerPlat = () => $$("#plats .tuile-plat", main).forEach((x) => { const on = x.dataset.plat === plat; x.classList.toggle("actif", on); x.setAttribute("aria-pressed", on); });
+  $("#accord-libre", main).onsubmit = (e) => {
+    e.preventDefault();
+    const champ = $("#plat-libre", main);
+    texte = champ.value.trim();
+    plat = "";
+    marquerPlat();
+    champ.blur();  // referme le clavier du téléphone
+    charger().then(() => { if (texte && window.innerWidth < 761) $("#suggestions", main).scrollIntoView({ behavior: "smooth", block: "start" }); });
+  };
+  // champ vidé (croix du champ de recherche) : retour à la liste sans plat
+  $("#plat-libre", main).addEventListener("search", (e) => { if (!e.target.value && texte) { texte = ""; charger(); } });
   $("#couleur", main).onchange = (e) => { couleur = e.target.value; charger(); };
+  $("#statut-accord", main).onchange = (e) => { statut = e.target.value; charger(); };
   await charger();
 }
 

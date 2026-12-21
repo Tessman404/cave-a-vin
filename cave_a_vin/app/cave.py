@@ -1248,13 +1248,13 @@ def _accord(regle, vin):
     return min(note, 100), raisons
 
 
-def suggerer(db, plat=None, couleur=None, limite=5):
+def suggerer(db, plat=None, couleur=None, limite=5, statut=None):
     plat = PLATS_ALIAS.get(plat, plat)
     if plat and plat not in PLATS:
         raise ErreurAPI("Plat inconnu")
     regle = PLATS.get(plat) if plat else None
     resultats = []
-    for vin in lister_vins(db, {"stock": "1", "couleur": couleur or ""}):
+    for vin in lister_vins(db, {"stock": "1", "couleur": couleur or "", "statut": statut or ""}):
         if vin["statut"] == "trop_jeune":
             continue
         maturite = BONUS_MATURITE.get(vin["statut"], 0) + (1 if vin["favori"] else 0)
@@ -1268,6 +1268,58 @@ def suggerer(db, plat=None, couleur=None, limite=5):
         # l'accord d'abord ; la maturité départage les vins aussi bien accordés
         score = (note or 0) * 10 + maturite
         resultats.append({"score": score, "accord": note, "raisons": raisons, "vin": vin})
+    resultats.sort(key=lambda r: (-r["score"], r["vin"]["garde_fin"] or 9999))
+    return resultats[:max(1, min(int(limite or 5), 50))]
+
+
+def vins_buvables(db, couleur=None, statut=None):
+    """Vins en stock qui ne sont pas trop jeunes : ceux que la cave peut proposer pour un repas.
+    « statut » : une ou plusieurs maturités séparées par des virgules (« a_boire,apogee »)."""
+    filtres = {"stock": "1", "couleur": couleur or "", "statut": statut or ""}
+    return [v for v in lister_vins(db, filtres) if v["statut"] != "trop_jeune"]
+
+
+# mots trop courants dans un plat tapé à la main pour servir d'indice d'accord
+_MOTS_VIDES = {"avec", "sans", "pour", "dans", "sauce", "plat", "plats", "maison", "petit", "petite", "petits",
+               "grand", "grande", "façon", "facon", "cuit", "cuite", "cuits", "frais", "fraîche", "fraiche", "recette"}
+
+
+def _mots_du_plat(texte):
+    """Mots significatifs d'un plat tapé à la main, au singulier approximatif (« cerises » → « cerise »)."""
+    mots = []
+    for m in re.findall(rf"[{_LETTRE}]+", texte):
+        if len(m) >= 4 and m not in _MOTS_VIDES:
+            m = re.sub(r"(?<=.{3})[sx]$", "", m)
+            if m not in mots:
+                mots.append(m)
+    return mots
+
+
+def suggerer_texte(db, texte, couleur=None, limite=5, vins=None):
+    """Accords pour un plat tapé librement, sans IA : les plats connus reconnus dans le texte (« magret » → canard)
+    et les mots du plat retrouvés dans les accords notés sur la fiche des vins (« cerise », « raclette »…)."""
+    texte = (texte or "").strip().lower()
+    if not texte:
+        raise ErreurAPI("Plat manquant")
+    regles = [r for r in PLATS.values() if _mots_trouves(r["synonymes"], texte)]
+    mots = _mots_du_plat(texte)
+    resultats = []
+    for vin in vins if vins is not None else vins_buvables(db, couleur):
+        note, raisons = 0, []
+        for regle in regles:
+            n, r = _accord(regle, vin)
+            if n > note:
+                note, raisons = n, r
+        accords = (vin.get("accords") or "").lower()
+        cites = [m for m in mots if re.search(rf"(?<![{_LETTRE}]){re.escape(m)}(?:s|x)?(?![{_LETTRE}])", accords)]
+        if cites and not any(r.startswith("conseillé avec") for r in raisons):
+            note = min(note + 31, 100)
+            raisons.insert(0, "conseillé avec : " + ", ".join(cites))
+        if note < 15:
+            continue
+        raisons.append(vin["statut_label"])
+        score = note * 10 + BONUS_MATURITE.get(vin["statut"], 0) + (1 if vin["favori"] else 0)
+        resultats.append({"score": score, "accord": note, "raisons": raisons, "vin": vin, "source": "mots"})
     resultats.sort(key=lambda r: (-r["score"], r["vin"]["garde_fin"] or 9999))
     return resultats[:max(1, min(int(limite or 5), 50))]
 

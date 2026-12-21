@@ -192,6 +192,10 @@
           "name": "Dish",
           "description": "What you are eating."
         },
+        "texte": {
+          "name": "Dish (free text)",
+          "description": "Any dish, in your own words: the cellar's AI picks among your bottles (used instead of Dish)."
+        },
         "couleur": {
           "name": "Colour",
           "description": "Limit to one colour."
