@@ -80,6 +80,10 @@ suggerer_vin:
         select:
           translation_key: plat
           options: [boeuf, agneau, canard, gibier, volaille, porc, poisson, fruits_de_mer, foie_gras, fromage, pates_pizza, epice, vegetarien, dessert, aperitif, viande_rouge, viande_blanche, barbecue]
+    texte:
+      example: magret aux cerises
+      selector:
+        text:
     couleur:
       selector:
         select:

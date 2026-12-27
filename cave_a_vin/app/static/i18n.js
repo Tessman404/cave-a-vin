@@ -59,6 +59,7 @@ const I18N = (() => {
     "Sens des bouteilles":"Orientamento delle bottiglie", "comment elles sont posées dans ce rang":"come sono disposte in questa fila",
     "Rangée":"Ripiano", "Rangées":"Righe", "Colonnes":"Colonne", "✎ Régler":"✎ Regola",
     "Que mangez-vous ? La cave classe ses bouteilles de la mieux accordée à la moins accordée, et à accord égal, celles à boire en priorité.":"Cosa mangi? La cantina ordina i vini dal più al meno adatto al piatto e, a parità di abbinamento, dà priorità a quelli da bere prima.",
+    "Votre plat : magret aux cerises, raclette, sushis…":"Il tuo piatto: anatra alle ciliegie, raclette, sushi…", "Votre plat":"Il tuo piatto", "Trouver le vin":"Trova il vino", "Ou choisissez un type de plat :":"Oppure scegli un tipo di piatto:", "Le sommelier parcourt votre cave…":"Il sommelier esamina la tua cantina…", "Meilleur choix":"Scelta migliore", "Sommelier IA":"Sommelier IA", "Mots-clés":"Parole chiave", "Recherche":"Ricerca", "Toutes maturités":"Tutte le maturità", "Toutes régions":"Tutte le regioni", "Maturité":"Maturità", "IA indisponible":"IA non disponibile",
     "Plat":"Piatto", "Déguster":"Assaggia", "Aucun accord":"Nessun abbinamento",
     "Aucune bouteille prête à boire ne s'accorde avec ce plat. Essayez une autre couleur ou un autre plat.":"Nessuna bottiglia pronta da bere si abbina a questo piatto. Prova un altro colore o un altro piatto.",
     "Votre liste est vide. Elle est aussi disponible dans Home Assistant (liste de tâches « Cave à vin – Envies »).":"La lista è vuota. È disponibile anche in Home Assistant (lista attività « Tessvine – Desideri »).",
@@ -261,6 +262,7 @@ const I18N = (() => {
     "Non rangé": "Not placed", "Hors cave": "Not in a cellar",
     // mets & vins
     "Que mangez-vous ? La cave classe ses bouteilles de la mieux accordée à la moins accordée, et à accord égal, celles à boire en priorité.": "What are you eating? The cellar ranks its bottles from best to least matching, and for equal matches, those to drink first.",
+    "Votre plat : magret aux cerises, raclette, sushis…": "Your dish: duck with cherries, raclette, sushi…", "Votre plat": "Your dish", "Trouver le vin": "Find the wine", "Ou choisissez un type de plat :": "Or pick a type of dish:", "Le sommelier parcourt votre cave…": "The sommelier is looking through your cellar…", "Meilleur choix": "Best choice", "Sommelier IA": "AI sommelier", "Mots-clés": "Keywords", "Recherche": "Search", "Toutes maturités": "All maturities", "Toutes régions": "All regions", "Maturité": "Maturity", "IA indisponible": "AI unavailable",
     "Plat": "Dish", "Déguster": "Drink", "Aucun accord": "No match",
     "Aucune bouteille prête à boire ne s'accorde avec ce plat. Essayez une autre couleur ou un autre plat.": "No ready-to-drink bottle matches this dish. Try another colour or dish.",
     // statistiques
@@ -513,6 +515,8 @@ const I18N = (() => {
     millésime: "vintage", cépages: "grapes", degré: "ABV", valeur: "value", accords: "pairings", description: "description" };
   const listeChamps = (texte, dictionnaire) => texte.split(", ").map((champ) => dictionnaire[champ] || champ).join(", ");
   const MOTIFS = [
+    [/^(.+)\. Recherche par mots-clés à la place\.$/, (m) => `${m[1]}. Keyword search instead.`],
+    [/^Choix n° (\d+)$/, (m) => `Choice no. ${m[1]}`],
     [/^\+ (\d+) en vrac dans (.+)$/, (m) => `+ ${m[1]} loose in ${T(m[2])}`],
     [/^Déplacer les (\d+) bouteilles$/, (m) => `Move the ${m[1]} bottles`],
     [/^La bouteille qui clignote est celle qui sera déplacée( : touchez-en une autre pour changer)?\.$/, (m) => `The blinking bottle is the one that will be moved${m[1] ? ": tap another one to change" : ""}.`],
@@ -943,6 +947,8 @@ const I18N = (() => {
   const CHAMPS_IT = { nom: "nome", domaine: "produttore", appellation: "denominazione", région: "regione", couleur: "colore",
     millésime: "annata", cépages: "vitigni", degré: "gradazione", valeur: "valore", accords: "abbinamenti", description: "descrizione" };
   const MOTIFS_IT = [
+    [/^(.+)\. Recherche par mots-clés à la place\.$/, (m) => `${m[1]}. Ricerca per parole chiave.`],
+    [/^Choix n° (\d+)$/, (m) => `Scelta n. ${m[1]}`],
     [/^(\d[\d\s ]*) bouteilles?$/, (m) => `${m[1]} ${plur(m[1], "bottiglia", "bottiglie")}`],
     [/^(\d[\d\s ]*) références? · (\d[\d\s ]*) bouteilles?$/, (m) => `${m[1]} ${plur(m[1], "vino", "vini")} · ${m[2]} ${plur(m[2], "bottiglia", "bottiglie")}`],
     [/^(.+) : (\d[\d\s ]*) bouteilles?$/, (m) => `${Ti(m[1])}: ${m[2]} ${plur(m[2], "bottiglia", "bottiglie")}`],
