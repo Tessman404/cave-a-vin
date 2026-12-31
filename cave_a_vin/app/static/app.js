@@ -1812,21 +1812,25 @@ const pasEtage = (prof) => !allonge(prof) && prof.empilement && prof.empilement 
 // sens des bouteilles d'un rang (comme dans une vraie cave) ; une bouteille allongée occupe 3,2 cases de large
 const SENS = {
   arriere: "Arrière", avant: "Avant", alterne_arriere: "Alterné (arrière)", alterne_avant: "Alterné (avant)",
+  tete_beche_arriere: "Tête-bêche (arrière)", tete_beche_avant: "Tête-bêche (avant)",
   allonge_droite: "Allongé (droite)", allonge_gauche: "Allongé (gauche)", allonge_alterne: "Allongé (alterné)",
   allonge_alterne_inverse: "Allongé (alterné inversé)",
 };
 const SENS_AIDE = {
   arriere: "fond vers vous", avant: "goulot vers vous", alterne_arriere: "fond, goulot, fond…", alterne_avant: "goulot, fond, goulot…",
+  tete_beche_arriere: "fond, goulot, fond… inversé à chaque étage", tete_beche_avant: "goulot, fond, goulot… inversé à chaque étage",
   allonge_droite: "de côté, goulot à droite", allonge_gauche: "de côté, goulot à gauche",
   allonge_alterne: "de côté, goulots face à face, bouteille de droite plus basse",
   allonge_alterne_inverse: "de côté, goulots face à face, bouteille de droite plus haute",
 };
 const LONGUEUR_ALLONGE = 3.2, PAS_ALLONGE = 3.28;
-/** Vue d'une place : « avant » (goulot vers nous), « fond » (cul de la bouteille vers nous) ou « cote » (allongée). */
-function vuePlace(prof, col) {
+/** Vue d'une place : « avant » (goulot vers nous), « fond » (cul de la bouteille vers nous) ou « cote » (allongée).
+ *  niveau : étage compté depuis la tablette (0 = en bas) ; en tête-bêche, l'alternance s'inverse d'un étage à l'autre. */
+function vuePlace(prof, col, niveau) {
   const sens = prof.sens || "avant";
   if (sens.startsWith("allonge")) return { vue: "cote", miroir: sens === "allonge_gauche" || ((sens === "allonge_alterne" || sens === "allonge_alterne_inverse") && col % 2 === 0), sfx: "-cote" };
-  const fond = sens === "arriere" || (sens === "alterne_arriere" && col % 2 === 1) || (sens === "alterne_avant" && col % 2 === 0);
+  const impaire = (sens.startsWith("tete_beche") ? col + niveau : col) % 2 === 1;
+  const fond = sens === "arriere" || (sens.endsWith("_arriere") && impaire) || (sens.endsWith("_avant") && !impaire);
   return { vue: fond ? "fond" : "avant", miroir: false, sfx: fond ? "-fond" : "" };
 }
 
@@ -1848,7 +1852,7 @@ function geometrieCasier(profs, eclate = false, avecRetires = false) {
         const retire = (prof.sans || []).some(([e, c]) => e === etage && c === col);
         if (retire && !avecRetires) continue;
         const decalageAlternee = allongeAlternee && col % 2 === 0 ? (prof.sens === "allonge_alterne_inverse" ? -0.35 : 0.35) : 0;
-        places.push({ p, etage, col, retire, rangee: i * PAS_PROFONDEUR + etage, w: long ? LONGUEUR_ALLONGE : 1, ...vuePlace(prof, col),
+        places.push({ p, etage, col, retire, rangee: i * PAS_PROFONDEUR + etage, w: long ? LONGUEUR_ALLONGE : 1, ...vuePlace(prof, col, niveau),
           x: (col - 1) * (long ? pasLargeur : 1) + quinconce + dx, y: -niveau * pas + dy + decalageAlternee, z: (profs.length - p) * 200 + niveau + 1 });
       }
       if (allongeAlternee) {
@@ -1956,7 +1960,7 @@ function configurateurDisposition(zone, initiales) {
     profs.forEach((p) => { p.sans = (p.sans || []).filter(([e, c]) => e <= p.hauteur && c <= p.largeur); });
     const retires = profs.reduce((n, p) => n + p.sans.length, 0);
     const total = profs.reduce((n, p) => n + p.largeur * p.hauteur - p.sans.length, 0);
-    const miniSens = (sens) => dessinerCasier({ id: "", nom: "", parent_id: 1, profondeurs: [{ largeur: sens.startsWith("allonge") && !sens.startsWith("allonge_alterne") ? 1 : 2, hauteur: 1, empilement: "aligne", sens }] }, { apercu: true });
+    const miniSens = (sens) => dessinerCasier({ id: "", nom: "", parent_id: 1, profondeurs: [{ largeur: sens.startsWith("allonge") && !sens.startsWith("allonge_alterne") ? 1 : 2, hauteur: sens.startsWith("tete_beche") ? 2 : 1, empilement: "aligne", sens }] }, { apercu: true });
     const mini = (emp) => dessinerCasier({ id: "", nom: "", parent_id: 1, profondeurs: [{ largeur: 2, hauteur: 2, empilement: emp }] }, { apercu: true });
     zone.innerHTML = `<div class="configurateur">
       <div class="apercu-disposition" aria-hidden="true">${dessinerCasier({ id: "", nom: "", parent_id: 1, profondeurs: profs }, { apercu: true, eclate: true })}</div>
@@ -1975,7 +1979,7 @@ function configurateurDisposition(zone, initiales) {
         <div class="reglage-ligne" style="display:block"><div class="libelle" style="margin-bottom:10px"><b>Sens des bouteilles</b>
           <span>comment elles sont posées dans ce rang</span></div>
           <div class="sens-choix" role="radiogroup" aria-label="Sens des bouteilles">${Object.entries(SENS).map(([cle, l]) =>
-            `<button type="button" role="radio" aria-checked="${prof.sens === cle}" data-sens="${cle}" class="${prof.sens === cle ? "actif" : ""}"><span class="mini">${miniSens(cle)}</span><b>${l}</b><small>${SENS_AIDE[cle]}</small></button>`).join("")}</div></div>
+            `<button type="button" role="radio" aria-checked="${prof.sens === cle}" data-sens="${cle}" class="${prof.sens === cle ? "actif" : ""}"><span class="mini${cle.startsWith("tete_beche") ? " deux-etages" : ""}">${miniSens(cle)}</span><b>${l}</b><small>${SENS_AIDE[cle]}</small></button>`).join("")}</div></div>
         <div class="reglage-ligne" style="display:block"><div class="libelle" style="margin-bottom:10px"><b>Empilement</b>
           <span>${allonge(prof) ? "les bouteilles allongées s'empilent droites" : prof.hauteur > 1 ? "comment chaque étage repose sur celui du dessous" : "à choisir dès 2 bouteilles de hauteur"}</span></div>
           <div class="empilements" role="radiogroup" aria-label="Empilement">${Object.entries(EMPILEMENTS).map(([k, l]) =>
