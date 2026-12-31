@@ -463,8 +463,9 @@ def supprimer_vin(db, vin_id):
 # Le rang de devant garde donc exactement les adresses d'une grille simple.
 PAS_PROFONDEUR = 100
 EMPILEMENTS = ("aligne", "gauche", "droite")
-# sens des bouteilles dans un rang : goulot vers soi (avant), fond vers soi (arrière), alternés, ou allongées de côté
-SENS = ("avant", "arriere", "alterne_avant", "alterne_arriere", "allonge_droite", "allonge_gauche",
+# sens des bouteilles dans un rang : goulot vers soi (avant), fond vers soi (arrière), alternés, tête-bêche (alternés,
+# et inversés d'un étage à l'autre), ou allongées de côté
+SENS = ("avant", "arriere", "alterne_avant", "alterne_arriere", "tete_beche_avant", "tete_beche_arriere", "allonge_droite", "allonge_gauche",
         "allonge_alterne", "allonge_alterne_inverse")
 PROFONDEURS_MAX = 4
 

@@ -143,6 +143,11 @@ class TestCave(BaseTest):
         simple = self.appel("POST", "api/caves", {"nom": "Simple", "disposition": {"profondeurs": [
             {"largeur": 4, "hauteur": 2, "sens": "avant"}]}}, attendu=201)
         self.assertEqual(simple["profondeurs"], [{"largeur": 4, "hauteur": 2, "empilement": "aligne"}])
+        # tête-bêche : l'alternance s'inverse d'un étage à l'autre
+        for sens in ("tete_beche_arriere", "tete_beche_avant"):
+            tete_beche = {"profondeurs": [{"largeur": 9, "hauteur": 3, "empilement": "aligne", "sens": sens}]}
+            cave = self.appel("POST", "api/caves", {"nom": sens, "disposition": tete_beche}, attendu=201)
+            self.assertEqual((cave["profondeurs"], cave["capacite"]), (tete_beche["profondeurs"], 27))
         self.appel("POST", "api/caves", {"nom": "Faux", "disposition": {"profondeurs": [
             {"largeur": 2, "hauteur": 1, "sens": "debout"}]}}, attendu=400)
 

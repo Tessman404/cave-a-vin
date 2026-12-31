@@ -1126,6 +1126,7 @@ dialog .actions { justify-content: flex-end; margin-top: 22px; }
 .sens-choix button.actif { border-color: #b8784a; box-shadow: 0 0 0 2px rgba(184, 120, 74, .35); }
 .sens-choix .mini { --case: 30px; display: grid; place-items: center; height: 54px; width: 100%; margin-bottom: 4px; border-radius: 10px;
   background: linear-gradient(180deg, #221f25, #161418); overflow: hidden; }
+.sens-choix .mini.deux-etages { --case: 21px; }  /* tête-bêche : deux étages, pour voir l'inversion */
 @media (max-width: 520px) { .sens-choix { grid-template-columns: repeat(2, 1fr); } }
 
 /* choisir le vin à ranger dans une place libre : fiches avec la bouteille, recherche */
